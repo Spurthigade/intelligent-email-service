@@ -1,0 +1,52 @@
+[
+  {
+    "id": "email-001",
+    "thread_id": "thread-001",
+    "sender": "manager@example.com",
+    "recipients": ["employee@example.com"],
+    "subject": "Production incident - immediate attention",
+    "body": "The payment service is experiencing elevated error rates. Please investigate the issue immediately and provide an update by 3 PM UTC on December 3, 2026.",
+    "received_at": "2026-12-03T09:00:00Z",
+    "is_read": false
+  },
+  {
+    "id": "email-002",
+    "thread_id": "thread-002",
+    "sender": "hr@example.com",
+    "recipients": ["employee@example.com"],
+    "subject": "Annual benefits enrollment",
+    "body": "Annual benefits enrollment closes on December 15, 2026. Please review your current elections and submit any changes before the deadline.",
+    "received_at": "2026-12-03T10:00:00Z",
+    "is_read": false
+  },
+  {
+    "id": "email-003",
+    "thread_id": "thread-003",
+    "sender": "newsletter@example.com",
+    "recipients": ["employee@example.com"],
+    "subject": "This week in technology",
+    "body": "Here are the latest articles about AI, distributed systems and cloud computing. Enjoy reading!",
+    "received_at": "2026-12-03T11:00:00Z",
+    "is_read": false
+  },
+  {
+    "id": "email-004",
+    "thread_id": "thread-004",
+    "sender": "teammate@example.com",
+    "recipients": ["employee@example.com"],
+    "subject": "Design document review",
+    "body": "Could you review the new notification service design document and share your feedback by Friday, December 4? We need to finalize the architecture next week.",
+    "received_at": "2026-12-03T12:00:00Z",
+    "is_read": false
+  },
+  {
+    "id": "email-005",
+    "thread_id": "thread-005",
+    "sender": "finance@example.com",
+    "recipients": ["employee@example.com"],
+    "subject": "Expense reimbursement completed",
+    "body": "Your expense reimbursement has been processed. No further action is required.",
+    "received_at": "2026-12-03T13:00:00Z",
+    "is_read": true
+  }
+]

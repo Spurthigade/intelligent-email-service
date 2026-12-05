@@ -1,0 +1,65 @@
+# Intelligent Email Processing Service
+
+A locally hosted AI-powered backend service for intelligent
+email classification, summarization, action-item extraction
+and suggested reply generation.
+
+## Goals
+
+- Classify emails using user-defined topics.
+- Assign priority levels with explanations.
+- Summarize email threads.
+- Extract deadlines and action items.
+- Generate suggested replies.
+- Validate structured LLM outputs.
+- Process emails concurrently.
+- Track model performance and reliability.
+- Compare multiple local LLMs.
+
+## Technology Stack
+
+Python, Pydantic, Ollama, HTTPX, asyncio, FastAPI,
+SQLite, Pytest and Ruff.
+
+## Getting Started
+
+Prerequisites: Git and uv.
+
+```bash
+uv sync
+uv run intelligent-email-service
+```
+
+## Testing
+
+```bash
+uv run pytest
+uv run ruff check .
+```
+
+## Implementation Progress
+
+- [x] Project setup
+- [x] Email data models
+- [x] Mock email ingestion
+- [ ] Local LLM integration
+- [ ] Email classification and priority
+- [ ] Structured LLM outputs
+- [ ] Thread summarization
+- [ ] Action-item extraction
+- [ ] Suggested replies
+- [ ] Concurrent processing
+- [ ] Observability
+- [ ] Model evaluation
+- [ ] REST API and persistence
+- [ ] Gmail integration
+
+## Privacy
+
+The repository contains synthetic email data only.
+Real email contents, credentials and access tokens must
+never be committed to the repository.
+
+## License
+
+MIT
