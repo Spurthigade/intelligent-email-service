@@ -23,26 +23,39 @@ SQLite, Pytest and Ruff.
 
 ## Getting Started
 
-Prerequisites: Git and uv.
+## Prerequisites
 
-```bash
-uv sync
-uv run intelligent-email-service
-```
+- Git
+- uv
+- Ollama
+
+## Local model setup
+
+Start Ollama and download the primary model:
+
+    ollama pull qwen2.5:7b
+
+## Run the application
+
+    cp .env.example .env
+    uv sync
+    uv run intelligent-email-service
+
+````
 
 ## Testing
 
 ```bash
 uv run pytest
 uv run ruff check .
-```
+````
 
 ## Implementation Progress
 
 - [x] Project setup
 - [x] Email data models
 - [x] Mock email ingestion
-- [ ] Local LLM integration
+- [x] Local LLM integration
 - [ ] Email classification and priority
 - [ ] Structured LLM outputs
 - [ ] Thread summarization
