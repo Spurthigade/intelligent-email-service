@@ -1,0 +1,32 @@
+{
+  "topics": [
+    {
+      "name": "production_incident",
+      "description": "Production outages, service degradation, operational incidents, and incident follow-ups."
+    },
+    {
+      "name": "engineering",
+      "description": "Software development, design reviews, code reviews, technical discussions, and engineering tasks."
+    },
+    {
+      "name": "human_resources",
+      "description": "Employee benefits, payroll, leave requests, company policies, and HR announcements."
+    },
+    {
+      "name": "finance",
+      "description": "Expenses, reimbursements, invoices, budgets, and financial approvals."
+    },
+    {
+      "name": "meetings",
+      "description": "Meeting invitations, scheduling requests, rescheduling, and calendar coordination."
+    },
+    {
+      "name": "newsletter",
+      "description": "Newsletters, promotional emails, subscriptions, and general informational updates."
+    },
+    {
+      "name": "other",
+      "description": "Emails that do not reasonably match any other defined topic."
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -14,11 +15,21 @@ from intelligent_email_service.models.llm import (
 from intelligent_email_service.providers.mock_email import (
     MockEmailProvider,
 )
+from intelligent_email_service.services.classification import (
+    ClassificationService,
+)
+from intelligent_email_service.services.topic_service import (
+    TopicService,
+)
 
 
 def summarize_email(
-    email: Email, llm_client: LLMClient, *, temperature: float = 0.2
+    email: Email,
+    llm_client: LLMClient,
+    *,
+    temperature: float = 0.2,
 ) -> LLMResponse:
+
     messages = [
         ChatMessage(
             role="system",
@@ -41,60 +52,81 @@ def summarize_email(
         ),
     ]
 
-    return llm_client.chat(messages, temperature=temperature)
+    return llm_client.chat(
+        messages,
+        temperature=temperature,
+    )
 
 
 def main() -> None:
     settings = get_settings()
+
     provider = MockEmailProvider(Path("data/emails.json"))
+
+    topic_service = TopicService.from_file(Path("data/topics.json"))
 
     emails = provider.fetch_unread_emails()
 
-    print(f"Fetched {len(emails)} unread emails")
+    if not emails:
+        print("No unread emails found.")
+        return
 
     timeout = httpx.Timeout(
         settings.ollama_timeout_seconds,
         connect=5.0,
     )
 
+    # Fixed timestamp for our historical mock dataset.
+    reference_time = datetime(
+        2026,
+        12,
+        3,
+        13,
+        0,
+        tzinfo=timezone.utc,
+    )
+
     with httpx.Client(
         base_url=settings.ollama_base_url,
         timeout=timeout,
     ) as http_client:
-        llm_client = OllamaClient(settings=settings, http_client=http_client)
+        llm_client = OllamaClient(
+            settings=settings,
+            http_client=http_client,
+        )
+
+        classification_service = ClassificationService(
+            llm_client=llm_client,
+            topic_service=topic_service,
+            temperature=settings.llm_temperature,
+        )
 
         for email in emails:
-            print("-" * 50)
-            print(f"ID: {email.id}")
-            print(f"From: {email.sender}")
+            print("\n" + "=" * 60)
+            print(f"Email ID: {email.id}")
             print(f"Subject: {email.subject}")
-            print(f"Received: {email.received_at}")
-            print(f"Body: {email.body}")
+            print(f"Sender: {email.sender}")
 
             try:
-                result = summarize_email(
+                result = classification_service.classify(
                     email,
-                    llm_client,
-                    temperature=settings.llm_temperature,
+                    reference_time=reference_time,
                 )
 
             except LLMError as exc:
-                print(f"Email processing failed: {exc}")
-                return
+                print(f"Classification failed: {exc}")
+                continue
 
-            print(f"Model: {result.model}")
-
-            print("\nGenerated summary:")
+            print("\nClassification:")
             print(result.content)
 
             print("\nMetrics:")
+            print(f"Model: {result.model}")
             print(f"Input tokens: {result.usage.input_tokens}")
             print(f"Output tokens: {result.usage.output_tokens}")
             print(f"Total tokens: {result.usage.total_tokens}")
             print(f"Latency: {result.latency_ms:.2f} ms")
-
-            print("\nJSON response:")
-            print(result.model_dump_json(indent=2))
+            print(f"Finish reason: {result.finish_reason}")
 
 
 if __name__ == "__main__":

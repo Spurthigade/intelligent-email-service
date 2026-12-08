@@ -56,7 +56,7 @@ uv run ruff check .
 - [x] Email data models
 - [x] Mock email ingestion
 - [x] Local LLM integration
-- [ ] Email classification and priority
+- [x] Email classification and priority
 - [ ] Structured LLM outputs
 - [ ] Thread summarization
 - [ ] Action-item extraction
