@@ -1,7 +1,8 @@
-from typing import Literal
+from typing import Literal, Generic, TypeVar
 
 from pydantic import BaseModel, Field
 
+T = TypeVar("T", bound=BaseModel)
 
 class ChatMessage(BaseModel):
     role: Literal["system", "user", "assistant"]
@@ -29,3 +30,8 @@ class LLMResponse(BaseModel):
     generation_duration_ms: float | None = None
 
     finish_reason: str | None = None
+
+
+class StructuredLLMResponse(BaseModel, Generic[T]):
+    data: T
+    response: LLMResponse

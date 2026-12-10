@@ -172,7 +172,7 @@ def test_prompt_contains_email(
 
 def test_duplicate_topics():
     with pytest.raises(
-        ValueError,
+        ValidationError,
         match="Topic names must be unique",
     ):
         TopicConfig(
@@ -185,7 +185,7 @@ def test_duplicate_topics():
 
 def test_missing_fallback_topic():
     with pytest.raises(
-        ValueError,
+        ValidationError,
         match="fallback topic",
     ):
         TopicConfig(

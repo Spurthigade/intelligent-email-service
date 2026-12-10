@@ -22,6 +22,10 @@ from intelligent_email_service.services.topic_service import (
     TopicService,
 )
 
+from intelligent_email_service.llm.structured import (
+    StructuredLLMClient,
+)
+
 
 def summarize_email(
     email: Email,
@@ -61,9 +65,13 @@ def summarize_email(
 def main() -> None:
     settings = get_settings()
 
-    provider = MockEmailProvider(Path("data/emails.json"))
+    provider = MockEmailProvider(
+        Path("data/emails.json")
+    )
 
-    topic_service = TopicService.from_file(Path("data/topics.json"))
+    topic_service = TopicService.from_file(
+        Path("data/topics.json")
+    )
 
     emails = provider.fetch_unread_emails()
 
@@ -76,13 +84,8 @@ def main() -> None:
         connect=5.0,
     )
 
-    # Fixed timestamp for our historical mock dataset.
     reference_time = datetime(
-        2026,
-        12,
-        3,
-        13,
-        0,
+        2026, 12, 3, 13, 0,
         tzinfo=timezone.utc,
     )
 
@@ -90,22 +93,25 @@ def main() -> None:
         base_url=settings.ollama_base_url,
         timeout=timeout,
     ) as http_client:
+
         llm_client = OllamaClient(
             settings=settings,
             http_client=http_client,
         )
 
-        classification_service = ClassificationService(
+        structured_client = StructuredLLMClient(
             llm_client=llm_client,
+        )
+
+        classification_service = ClassificationService(
+            structured_client=structured_client,
             topic_service=topic_service,
             temperature=settings.llm_temperature,
         )
 
         for email in emails:
             print("\n" + "=" * 60)
-            print(f"Email ID: {email.id}")
             print(f"Subject: {email.subject}")
-            print(f"Sender: {email.sender}")
 
             try:
                 result = classification_service.classify(
@@ -117,17 +123,32 @@ def main() -> None:
                 print(f"Classification failed: {exc}")
                 continue
 
-            print("\nClassification:")
-            print(result.content)
+            classification = result.data
+            response = result.response
+
+            print(f"Topic: {classification.topic}")
+            print(f"Priority: {classification.priority}")
+            print(
+                f"Explanation: {classification.explanation}"
+            )
+
+            print("\nStructured classification:")
+            print(
+                classification.model_dump_json(indent=2)
+            )
 
             print("\nMetrics:")
-            print(f"Model: {result.model}")
-            print(f"Input tokens: {result.usage.input_tokens}")
-            print(f"Output tokens: {result.usage.output_tokens}")
-            print(f"Total tokens: {result.usage.total_tokens}")
-            print(f"Latency: {result.latency_ms:.2f} ms")
-            print(f"Finish reason: {result.finish_reason}")
-
+            print(f"Model: {response.model}")
+            print(
+                f"Input tokens: {response.usage.input_tokens}"
+            )
+            print(
+                f"Output tokens: {response.usage.output_tokens}"
+            )
+            print(
+                f"Latency: {response.latency_ms:.2f} ms"
+            )
+            
 
 if __name__ == "__main__":
     main()

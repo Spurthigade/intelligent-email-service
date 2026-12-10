@@ -2,7 +2,7 @@ import time
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
-
+from typing import Any
 from intelligent_email_service.config import Settings
 from intelligent_email_service.llm.exceptions import (
     LLMConnectionError,
@@ -37,7 +37,8 @@ class OllamaClient:
         self.http_client = http_client
 
     def chat(
-        self, messages: list[ChatMessage], *, temperature: float = 0.2
+        self, messages: list[ChatMessage], *, temperature: float = 0.2,
+        response_schema: dict[str, Any] | None = None,
     ) -> LLMResponse:
 
         payload = {
@@ -50,6 +51,8 @@ class OllamaClient:
                 "num_predict": self.settings.llm_max_output_tokens,
             },
         }
+        if response_schema is not None:
+            payload["format"] = response_schema
 
         start_time = time.perf_counter()
 

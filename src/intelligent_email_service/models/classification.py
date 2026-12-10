@@ -1,6 +1,6 @@
 from enum import StrEnum
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_validator, ConfigDict
 
 
 class Priority(StrEnum):
@@ -35,8 +35,19 @@ class TopicConfig(BaseModel):
         return self
 
 
-class EmailClassification(BaseModel):
-    email_id: str
-    topic: str
+class ClassificationOutput(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+    )
+
+    topic: str = Field(min_length=1)
     priority: Priority
-    explanation: str = Field(min_length=1)
+    explanation: str = Field(
+        min_length=1,
+        max_length=1000,
+    )
+
+
+class EmailClassification(ClassificationOutput):
+    email_id: str

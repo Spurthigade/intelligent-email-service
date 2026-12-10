@@ -37,10 +37,11 @@ CLASSIFICATION RULES:
 - Base your explanation only on available evidence.
 - If information is ambiguous, acknowledge the ambiguity.
 
-OUTPUT FORMAT:
-Topic: <selected topic name>
-Priority: <critical, high, medium, or low>
-Explanation: <one or two concise sentences>
+OUTPUT REQUIREMENTS:
+- Return a JSON object matching the supplied output schema.
+- Include topic, priority, and explanation.
+- The explanation must contain one or two concise sentences.
+- Do not include markdown, code fences, or additional text.
 
 Return only the requested classification.
 """.strip()

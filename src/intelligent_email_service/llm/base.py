@@ -1,4 +1,4 @@
-from typing import Protocol
+from typing import Any, Protocol
 
 from intelligent_email_service.models.llm import (
     ChatMessage,
@@ -7,9 +7,12 @@ from intelligent_email_service.models.llm import (
 
 
 class LLMClient(Protocol):
+
     def chat(
         self,
         messages: list[ChatMessage],
         *,
         temperature: float = 0.2,
-    ) -> LLMResponse: ...
+        response_schema: dict[str, Any] | None = None,
+    ) -> LLMResponse:
+        ...
