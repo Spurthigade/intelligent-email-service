@@ -11,5 +11,4 @@ wheels/
 
 # Agent skills (local only)
 .agents/
-docs/agents/
 skills-lock.json
