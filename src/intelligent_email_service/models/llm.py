@@ -1,8 +1,7 @@
-from typing import Literal, Generic, TypeVar
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
-T = TypeVar("T", bound=BaseModel)
 
 class ChatMessage(BaseModel):
     role: Literal["system", "user", "assistant"]
@@ -32,6 +31,7 @@ class LLMResponse(BaseModel):
     finish_reason: str | None = None
 
 
-class StructuredLLMResponse(BaseModel, Generic[T]):
+class StructuredLLMResponse[T: BaseModel](BaseModel):
     data: T
     response: LLMResponse
+    previous_responses: list[LLMResponse] = Field(default_factory=list)
