@@ -33,9 +33,15 @@ class OllamaChatResponse(BaseModel):
 
 
 class OllamaClient:
-    def __init__(self, settings: Settings, http_client: httpx.AsyncClient) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        http_client: httpx.AsyncClient,
+        model: str | None = None,
+    ) -> None:
         self.settings = settings
         self.http_client = http_client
+        self.model = model or settings.ollama_model
 
     async def chat(
         self, messages: list[ChatMessage], *, temperature: float = 0.2,
@@ -43,7 +49,7 @@ class OllamaClient:
     ) -> LLMResponse:
 
         payload = {
-            "model": self.settings.ollama_model,
+            "model": self.model,
             "messages": [message.model_dump(mode="json") for message in messages],
             "stream": False,
             "options": {
