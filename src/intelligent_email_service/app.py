@@ -1,13 +1,26 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
-from intelligent_email_service.api import topics
+from intelligent_email_service.api import sync, topics
 from intelligent_email_service.api.deps import AppDeps
+from intelligent_email_service.services.sync import SyncJobs
 
 __all__ = ["AppDeps", "create_app"]
 
 
 def create_app(deps: AppDeps) -> FastAPI:
-    app = FastAPI(title="Inbox Organizer")
+    sync_jobs = SyncJobs(deps.db, deps.mailbox, deps.llm, deps.clock)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        yield
+        await sync_jobs.stop()
+
+    app = FastAPI(title="Inbox Organizer", lifespan=lifespan)
     app.state.deps = deps
+    app.state.sync_jobs = sync_jobs
     app.include_router(topics.router)
+    app.include_router(sync.router)
     return app
