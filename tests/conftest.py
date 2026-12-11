@@ -5,8 +5,10 @@ from fastapi.testclient import TestClient
 
 from intelligent_email_service.app import AppDeps, create_app
 from intelligent_email_service.db import connect
+from intelligent_email_service.keychain import InMemoryKeyStore
 from intelligent_email_service.llm.fake import FakeLLMClient
 from intelligent_email_service.mailbox.fake import FakeMailbox
+from intelligent_email_service.models.settings import ModelSettings
 from tests.support import FakeClock
 
 
@@ -26,8 +28,22 @@ def llm() -> FakeLLMClient:
 
 
 @pytest.fixture
-def deps(mailbox: FakeMailbox, llm: FakeLLMClient, clock: FakeClock) -> AppDeps:
-    return AppDeps(db=connect(":memory:"), mailbox=mailbox, llm=llm, clock=clock)
+def keys() -> InMemoryKeyStore:
+    return InMemoryKeyStore()
+
+
+@pytest.fixture
+def deps(
+    mailbox: FakeMailbox, llm: FakeLLMClient, clock: FakeClock, keys: InMemoryKeyStore
+) -> AppDeps:
+    return AppDeps(
+        db=connect(":memory:"),
+        mailbox=mailbox,
+        llm=llm,
+        clock=clock,
+        keys=keys,
+        default_model=ModelSettings(provider="ollama", model="qwen2.5:7b"),
+    )
 
 
 @pytest.fixture
