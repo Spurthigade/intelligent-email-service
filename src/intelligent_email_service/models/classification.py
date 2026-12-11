@@ -1,6 +1,7 @@
 from enum import StrEnum
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 TOPIC_NAME_PATTERN = r"^[a-z][a-z0-9_]*$"
 OTHER_TOPIC = "other"
@@ -14,7 +15,9 @@ class Priority(StrEnum):
 
 class Topic(BaseModel):
     name: str = Field(min_length=1, max_length=50, pattern=TOPIC_NAME_PATTERN)
-    description: str = Field(min_length=1, max_length=500)
+    description: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ]
     auto_trash: bool = False
 
 
