@@ -1,8 +1,9 @@
 import time
+from typing import Any
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
-from typing import Any
+
 from intelligent_email_service.config import Settings
 from intelligent_email_service.llm.exceptions import (
     LLMConnectionError,
@@ -32,11 +33,11 @@ class OllamaChatResponse(BaseModel):
 
 
 class OllamaClient:
-    def __init__(self, settings: Settings, http_client: httpx.Client) -> None:
+    def __init__(self, settings: Settings, http_client: httpx.AsyncClient) -> None:
         self.settings = settings
         self.http_client = http_client
 
-    def chat(
+    async def chat(
         self, messages: list[ChatMessage], *, temperature: float = 0.2,
         response_schema: dict[str, Any] | None = None,
     ) -> LLMResponse:
@@ -57,7 +58,7 @@ class OllamaClient:
         start_time = time.perf_counter()
 
         try:
-            response = self.http_client.post(
+            response = await self.http_client.post(
                 "/api/chat",
                 json=payload,
             )

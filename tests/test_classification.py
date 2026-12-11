@@ -1,288 +1,117 @@
-from datetime import datetime, timezone
+import json
+from datetime import timedelta
 
 import pytest
 from pydantic import ValidationError
 
-from intelligent_email_service.models.classification import (
-    EmailClassification,
-    Priority,
-    Topic,
-    TopicConfig,
-)
-from intelligent_email_service.models.email import Email
-from intelligent_email_service.models.llm import (
-    ChatMessage,
-    LLMResponse,
-    TokenUsage,
-)
-from intelligent_email_service.prompts.classification import (
-    build_classification_messages,
-)
+from intelligent_email_service.llm.exceptions import LLMStructuredOutputError
+from intelligent_email_service.llm.structured import StructuredLLMClient
+from intelligent_email_service.models.classification import Priority, Topic
 from intelligent_email_service.services.classification import (
+    CLASSIFICATION_PROMPT_KEY,
     ClassificationService,
 )
-from intelligent_email_service.services.topic_service import (
-    TopicService,
-)
+from tests.support import NOW
 
-
-class FakeLLMClient:
-    def __init__(self) -> None:
-        self.last_messages: list[ChatMessage] = []
-        self.last_temperature: float | None = None
-
-    def chat(
-        self,
-        messages: list[ChatMessage],
-        *,
-        temperature: float = 0.2,
-    ) -> LLMResponse:
-
-        self.last_messages = messages
-        self.last_temperature = temperature
-
-        return LLMResponse(
-            model="fake-model",
-            content=(
-                "Topic: production_incident\n"
-                "Priority: critical\n"
-                "Explanation: Active production outage."
-            ),
-            usage=TokenUsage(
-                input_tokens=100,
-                output_tokens=20,
-            ),
-            latency_ms=10,
-            finish_reason="stop",
-        )
+TOPICS = [
+    Topic(name="receipts", description="Order and payment confirmations."),
+    Topic(name="other", description="Anything else."),
+]
 
 
 @pytest.fixture
-def email() -> Email:
-    return Email(
-        id="email-001",
-        thread_id="thread-001",
-        sender="manager@example.com",
-        recipients=["employee@example.com"],
-        subject="Production outage",
-        body="The payment service is unavailable.",
-        received_at="2026-12-03T09:00:00Z",
-    )
+def service(llm) -> ClassificationService:
+    return ClassificationService(StructuredLLMClient(llm))
 
 
 @pytest.fixture
-def topic_service() -> TopicService:
-    config = TopicConfig(
-        topics=[
-            Topic(
-                name="production_incident",
-                description="Production outages and incidents.",
-            ),
-            Topic(
-                name="engineering",
-                description="Engineering tasks and discussions.",
-            ),
-            Topic(
-                name="other",
-                description="Uncategorized emails.",
-            ),
-        ]
+def first_email(mailbox):
+    mailbox.add_email(
+        "c1", "shop@example.com", "Your order", "Paid $20 for order 42",
+        NOW - timedelta(days=1),
     )
-
-    return TopicService(config)
-
-
-@pytest.fixture
-def reference_time() -> datetime:
-    return datetime(
-        2026,
-        12,
-        3,
-        12,
-        0,
-        tzinfo=timezone.utc,
-    )
+    mailbox.add_email("c1", "me@example.com", "Re: Your order", "Thanks", NOW)
+    return mailbox
 
 
-def test_classification_service(
-    email,
-    topic_service,
-    reference_time,
+def reply(topic: str, priority: str, **extra: str) -> str:
+    return json.dumps({"topic": topic, "priority": priority, **extra})
+
+
+async def test_classifies_the_first_email_into_a_topic_and_priority(
+    service, llm, first_email
 ):
-    fake_client = FakeLLMClient()
+    llm.script(CLASSIFICATION_PROMPT_KEY, reply("receipts", "low"))
+    conversation = await first_email.get_conversation("c1")
 
-    service = ClassificationService(
-        llm_client=fake_client,
-        topic_service=topic_service,
-        temperature=0.1,
+    result = await service.classify(
+        conversation.first_email, TOPICS, reference_time=NOW
     )
 
-    result = service.classify(
-        email,
-        reference_time=reference_time,
-    )
-
-    assert result.model == "fake-model"
-    assert "production_incident" in result.content
-    assert result.usage.total_tokens == 120
-    assert fake_client.last_temperature == 0.1
-
-    assert len(fake_client.last_messages) == 2
-    assert fake_client.last_messages[0].role == "system"
-    assert fake_client.last_messages[1].role == "user"
+    assert result.topic == "receipts"
+    assert result.priority is Priority.LOW
+    [messages] = llm.calls
+    system, user = messages
+    assert "- receipts: Order and payment confirmations." in system.content
+    assert "Paid $20 for order 42" in user.content
+    assert "Thanks" not in user.content
+    assert NOW.isoformat() in user.content
 
 
-def test_prompt_contains_topics(
-    email,
-    topic_service,
-    reference_time,
+async def test_topic_outside_the_given_topics_fails_after_one_retry(
+    service, llm, first_email
 ):
-    messages = build_classification_messages(
-        email=email,
-        topics=topic_service.get_topics(),
-        reference_time=reference_time,
-    )
+    llm.script(CLASSIFICATION_PROMPT_KEY, reply("invented", "low"))
+    email = (await first_email.get_conversation("c1")).first_email
 
-    system_prompt = messages[0].content
+    with pytest.raises(LLMStructuredOutputError):
+        await service.classify(email, TOPICS, reference_time=NOW)
 
-    assert "production_incident" in system_prompt
-    assert "engineering" in system_prompt
-    assert "other" in system_prompt
-    assert "PRIORITY RUBRIC" in system_prompt
-
-
-def test_prompt_contains_email(
-    email,
-    topic_service,
-    reference_time,
-):
-    messages = build_classification_messages(
-        email=email,
-        topics=topic_service.get_topics(),
-        reference_time=reference_time,
-    )
-
-    user_prompt = messages[1].content
-
-    assert email.subject in user_prompt
-    assert email.body in user_prompt
-    assert email.sender in user_prompt
-    assert reference_time.isoformat() in user_prompt
-
-
-def test_duplicate_topics():
-    with pytest.raises(
-        ValidationError,
-        match="Topic names must be unique",
-    ):
-        TopicConfig(
-            topics=[
-                Topic(name="other", description="Fallback"),
-                Topic(name="other", description="Duplicate"),
-            ]
-        )
-
-
-def test_missing_fallback_topic():
-    with pytest.raises(
-        ValidationError,
-        match="fallback topic",
-    ):
-        TopicConfig(
-            topics=[
-                Topic(
-                    name="engineering",
-                    description="Engineering tasks",
-                ),
-            ]
-        )
-
-
-def test_topic_membership(topic_service):
-    assert topic_service.is_valid_topic("engineering")
-    assert not topic_service.is_valid_topic("unknown")
-
-
-def test_valid_classification():
-    result = EmailClassification(
-        email_id="email-001",
-        topic="production_incident",
-        priority="critical",
-        explanation="Active outage.",
-    )
-
-    assert result.priority is Priority.CRITICAL
+    assert len(llm.calls) == 2
 
 
 @pytest.mark.parametrize(
-    "topic_name",
+    "output",
     [
-        "engineering",
-        "production_incident",
-        "finance_2",
+        reply("receipts", "critical"),
+        reply("receipts", "low", explanation="Because."),
+        "not json",
     ],
 )
-def test_valid_topic_names(topic_name):
-    topic = Topic(
-        name=topic_name,
-        description="Test description",
-    )
+async def test_invalid_outputs_are_rejected(service, llm, first_email, output):
+    llm.script(CLASSIFICATION_PROMPT_KEY, output)
+    email = (await first_email.get_conversation("c1")).first_email
 
-    assert topic.name == topic_name
+    with pytest.raises(LLMStructuredOutputError):
+        await service.classify(email, TOPICS, reference_time=NOW)
+
+
+async def test_retry_feedback_lets_the_model_correct_itself(
+    service, llm, first_email
+):
+    llm.script(
+        CLASSIFICATION_PROMPT_KEY, reply("receipts", "urgent"), reply("other", "high")
+    )
+    email = (await first_email.get_conversation("c1")).first_email
+
+    result = await service.classify(email, TOPICS, reference_time=NOW)
+
+    assert (result.topic, result.priority) == ("other", Priority.HIGH)
+    assert "failed output validation" in llm.calls[1][-1].content
+
+
+def test_priority_has_exactly_three_levels():
+    assert [p.value for p in Priority] == ["high", "medium", "low"]
+
+
+@pytest.mark.parametrize("name", ["receipts", "finance_2", "a"])
+def test_valid_topic_names(name):
+    assert Topic(name=name, description="Test").name == name
 
 
 @pytest.mark.parametrize(
-    "topic_name",
-    [
-        "",
-        "Engineering",
-        "production incident",
-        "2engineering",
-        "engineering!",
-    ],
+    "name", ["", "Receipts", "two words", "2fa", "bad!", "a" * 51]
 )
-def test_invalid_topic_names(topic_name):
+def test_invalid_topic_names(name):
     with pytest.raises(ValidationError):
-        Topic(
-            name=topic_name,
-            description="Test description",
-        )
-
-
-@pytest.mark.parametrize(
-    "priority",
-    [
-        "critical",
-        "high",
-        "medium",
-        "low",
-    ],
-)
-def test_valid_priorities(priority):
-    result = EmailClassification(
-        email_id="email-001",
-        topic="engineering",
-        priority=priority,
-        explanation="Test explanation",
-    )
-
-    assert result.priority.value == priority
-
-
-@pytest.mark.parametrize(
-    "priority",
-    [
-        "urgent",
-        "extreme",
-        "unknown",
-        "",
-    ],
-)
-def test_invalid_priorities(priority):
-    with pytest.raises(ValidationError):
-        EmailClassification(
-            email_id="email-001",
-            topic="engineering",
-            priority=priority,
-            explanation="Test explanation",
-        )
+        Topic(name=name, description="Test")

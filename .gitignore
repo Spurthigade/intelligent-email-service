@@ -9,6 +9,9 @@ wheels/
 # Virtual environments
 .venv
 
+# Local database
+data/
+
 # Agent skills (local only)
 .agents/
 skills-lock.json

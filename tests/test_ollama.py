@@ -38,7 +38,7 @@ def messages() -> list[ChatMessage]:
     ]
 
 
-def test_successful_chat(settings, messages):
+async def test_successful_chat(settings, messages):
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "POST"
@@ -73,13 +73,13 @@ def test_successful_chat(settings, messages):
 
     transport = httpx.MockTransport(handler)
 
-    with httpx.Client(
+    async with httpx.AsyncClient(
         base_url=settings.ollama_base_url,
         transport=transport,
     ) as http_client:
         client = OllamaClient(settings, http_client)
 
-        result = client.chat(messages)
+        result = await client.chat(messages)
 
     assert result.content == "This is a test summary."
     assert result.usage.input_tokens == 100
@@ -90,7 +90,7 @@ def test_successful_chat(settings, messages):
     assert result.latency_ms >= 0
 
 
-def test_connection_error(settings, messages):
+async def test_connection_error(settings, messages):
 
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError(
@@ -98,17 +98,17 @@ def test_connection_error(settings, messages):
             request=request,
         )
 
-    with httpx.Client(
+    async with httpx.AsyncClient(
         base_url=settings.ollama_base_url,
         transport=httpx.MockTransport(handler),
     ) as http_client:
         client = OllamaClient(settings, http_client)
 
         with pytest.raises(LLMConnectionError):
-            client.chat(messages)
+            await client.chat(messages)
 
 
-def test_timeout(settings, messages):
+async def test_timeout(settings, messages):
 
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout(
@@ -116,17 +116,17 @@ def test_timeout(settings, messages):
             request=request,
         )
 
-    with httpx.Client(
+    async with httpx.AsyncClient(
         base_url=settings.ollama_base_url,
         transport=httpx.MockTransport(handler),
     ) as http_client:
         client = OllamaClient(settings, http_client)
 
         with pytest.raises(LLMTimeoutError):
-            client.chat(messages)
+            await client.chat(messages)
 
 
-def test_http_error(settings, messages):
+async def test_http_error(settings, messages):
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -134,17 +134,17 @@ def test_http_error(settings, messages):
             json={"error": "Model not found"},
         )
 
-    with httpx.Client(
+    async with httpx.AsyncClient(
         base_url=settings.ollama_base_url,
         transport=httpx.MockTransport(handler),
     ) as http_client:
         client = OllamaClient(settings, http_client)
 
         with pytest.raises(LLMResponseError):
-            client.chat(messages)
+            await client.chat(messages)
 
 
-def test_invalid_response(settings, messages):
+async def test_invalid_response(settings, messages):
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -152,11 +152,11 @@ def test_invalid_response(settings, messages):
             json={"unexpected": "response"},
         )
 
-    with httpx.Client(
+    async with httpx.AsyncClient(
         base_url=settings.ollama_base_url,
         transport=httpx.MockTransport(handler),
     ) as http_client:
         client = OllamaClient(settings, http_client)
 
         with pytest.raises(LLMResponseError):
-            client.chat(messages)
+            await client.chat(messages)

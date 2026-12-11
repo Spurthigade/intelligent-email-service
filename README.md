@@ -37,18 +37,25 @@ Start Ollama and download the primary model:
 
 ## Run the application
 
+Backend (http://127.0.0.1:8000, SQLite database in `data/app.sqlite3`):
+
     cp .env.example .env
     uv sync
     uv run intelligent-email-service
 
-````
+Frontend (http://localhost:5173, proxies `/api` to the backend):
+
+    cd frontend
+    npm install
+    npm run dev
 
 ## Testing
 
 ```bash
 uv run pytest
 uv run ruff check .
-````
+cd frontend && npm run typecheck && npm test
+```
 
 ## Implementation Progress
 
