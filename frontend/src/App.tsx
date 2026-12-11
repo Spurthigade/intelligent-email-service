@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AuthControls } from "./components/AuthControls";
 import { DigestsPage } from "./components/DigestsPage";
 import { SettingsPage } from "./components/SettingsPage";
 import { Sidebar } from "./components/Sidebar";
@@ -18,9 +19,7 @@ export function App() {
     <div className="shell">
       <header className="topbar">
         <strong>Inbox Organizer</strong>
-        <button type="button" className="primary" disabled>
-          Sync
-        </button>
+        <AuthControls />
       </header>
 
       <Sidebar topics={topics} view={view} onNavigate={setSelected} onAddTopic={() => {}} />

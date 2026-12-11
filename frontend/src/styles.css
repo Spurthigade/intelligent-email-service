@@ -1,9 +1,9 @@
 * { box-sizing: border-box; }
 body { margin: 0; font: 14px/1.45 system-ui, -apple-system, sans-serif; color: #1f2328; background: #fff; }
 h2, h3, h4 { margin: 0 0 8px; }
-button { font: inherit; cursor: pointer; border: 1px solid #d0d7de; background: #f6f8fa; border-radius: 6px; padding: 5px 10px; }
+button, a.button { font: inherit; text-decoration: none; display: inline-block; cursor: pointer; border: 1px solid #d0d7de; background: #f6f8fa; border-radius: 6px; padding: 5px 10px; }
 button:disabled { opacity: .5; cursor: default; }
-button.primary { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+button.primary, a.button.primary { background: #1f6feb; border-color: #1f6feb; color: #fff; }
 button.link { border: 0; background: none; padding: 0; color: #0969da; }
 input, textarea, select { font: inherit; border: 1px solid #d0d7de; border-radius: 6px; padding: 5px 8px; }
 hr { border: 0; border-top: 1px solid #eaeef2; margin: 12px 0; }
