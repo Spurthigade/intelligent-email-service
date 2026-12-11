@@ -2,7 +2,10 @@ import { vi } from "vitest";
 
 type Route = { status: number; body: unknown };
 
-/** Stubs fetch for backend routes keyed by "METHOD /path" (without the /api prefix). */
+/**
+ * Stubs fetch for backend routes keyed by "METHOD /path" (without the /api prefix),
+ * and EventSource; `sse.emit(path, data)` pushes a message to open streams.
+ */
 export function mockApi(routes: Record<string, Route | unknown>) {
   const calls: { method: string; path: string; body: unknown }[] = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -20,7 +23,34 @@ export function mockApi(routes: Record<string, Route | unknown>) {
     return new Response(JSON.stringify(responseBody), { status });
   });
   vi.stubGlobal("fetch", fetchMock);
-  return { calls };
+
+  const streams = new Set<FakeEventSource>();
+  class FakeEventSource {
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    readonly path: string;
+    constructor(url: string) {
+      this.path = url.replace(/^\/api/, "");
+      streams.add(this);
+    }
+    close() {
+      streams.delete(this);
+    }
+  }
+  vi.stubGlobal("EventSource", FakeEventSource);
+
+  const sse = {
+    emit(path: string, data: unknown) {
+      for (const stream of streams) {
+        if (stream.path === path) {
+          stream.onmessage?.(new MessageEvent("message", { data: JSON.stringify(data) }));
+        }
+      }
+    },
+    isOpen(path: string) {
+      return [...streams].some((stream) => stream.path === path);
+    },
+  };
+  return { calls, sse };
 }
 
 function isRoute(value: unknown): value is Route {

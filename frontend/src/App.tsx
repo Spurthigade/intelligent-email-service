@@ -1,14 +1,17 @@
 import { useState } from "react";
+import { isActive } from "./api/sync";
 import { DigestsPage } from "./components/DigestsPage";
 import { SettingsPage } from "./components/SettingsPage";
 import { Sidebar } from "./components/Sidebar";
 import { SyncStatusPanel } from "./components/SyncStatusPanel";
 import { TopicPage } from "./components/TopicPage";
+import { useSyncJob } from "./hooks/useSyncJob";
 import { useTopics } from "./hooks/useTopics";
 import type { View } from "./view";
 
 export function App() {
-  const { state } = useTopics();
+  const { state, reload } = useTopics();
+  const sync = useSyncJob(reload);
   const [selected, setSelected] = useState<View | null>(null);
   const topics = state.status === "loaded" ? state.topics : [];
   const view: View | null = selected ?? (topics[0] ? { kind: "topic", name: topics[0].name } : null);
@@ -18,8 +21,8 @@ export function App() {
     <div className="shell">
       <header className="topbar">
         <strong>Inbox Organizer</strong>
-        <button type="button" className="primary" disabled>
-          Sync
+        <button type="button" className="primary" onClick={() => void sync.start()}>
+          {isActive(sync.state.job) ? "Syncing…" : "Sync"}
         </button>
       </header>
 
@@ -37,7 +40,7 @@ export function App() {
         {view?.kind === "settings" && <SettingsPage />}
       </main>
 
-      <SyncStatusPanel />
+      <SyncStatusPanel state={sync.state} />
     </div>
   );
 }

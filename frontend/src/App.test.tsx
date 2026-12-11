@@ -12,7 +12,7 @@ const topics = [
 
 describe("App shell", () => {
   it("shows the top bar, Topics sidebar with counts and an empty Sync status panel", async () => {
-    mockApi({ "GET /topics": topics });
+    mockApi({ "GET /topics": topics, "GET /sync/current": null });
 
     render(<App />);
 
@@ -35,7 +35,7 @@ describe("App shell", () => {
   });
 
   it("shows the first Topic by default and another Topic when clicked", async () => {
-    mockApi({ "GET /topics": topics });
+    mockApi({ "GET /topics": topics, "GET /sync/current": null });
     render(<App />);
 
     expect(await screen.findByRole("heading", { level: 2, name: "newsletters" })).toBeInTheDocument();
@@ -47,7 +47,7 @@ describe("App shell", () => {
   });
 
   it("opens the empty Trash Digests and Settings pages", async () => {
-    mockApi({ "GET /topics": topics });
+    mockApi({ "GET /topics": topics, "GET /sync/current": null });
     render(<App />);
     await screen.findByRole("heading", { level: 2, name: "newsletters" });
 

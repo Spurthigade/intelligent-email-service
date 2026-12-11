@@ -1,0 +1,111 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { App } from "./App";
+import { mockApi } from "./test/mockApi";
+
+const topics = [{ name: "other", description: "Anything else.", auto_trash: false, conversation_count: 0 }];
+
+function job(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 7,
+    status: "queued",
+    window_start: null,
+    started_at: null,
+    finished_at: null,
+    fetched: 0,
+    classified: 0,
+    failed: 0,
+    trashed: 0,
+    error: null,
+    ...overrides,
+  };
+}
+
+const panel = () => screen.getByRole("complementary", { name: "Sync status" });
+const syncButton = () => within(screen.getByRole("banner")).getByRole("button", { name: /Sync/ });
+
+describe("Sync", () => {
+  it("shows the latest Sync Job with its counts on load", async () => {
+    mockApi({
+      "GET /topics": topics,
+      "GET /sync/current": job({
+        status: "succeeded",
+        started_at: "2026-12-09T12:00:00Z",
+        finished_at: "2026-12-09T12:01:00Z",
+        fetched: 12,
+        classified: 9,
+        failed: 1,
+        trashed: 3,
+      }),
+    });
+
+    render(<App />);
+
+    expect(await within(panel()).findByText("succeeded")).toBeInTheDocument();
+    expect(panel()).toHaveTextContent("Sync #7");
+    expect(within(panel()).getByText("Fetched").nextSibling).toHaveTextContent("12");
+    expect(within(panel()).getByText("Classified").nextSibling).toHaveTextContent("9");
+    expect(within(panel()).getByText("Failed").nextSibling).toHaveTextContent("1");
+    expect(within(panel()).getByText("Trashed").nextSibling).toHaveTextContent("3");
+  });
+
+  it("starts a Sync and follows its updates live until it finishes", async () => {
+    const { calls, sse } = mockApi({
+      "GET /topics": topics,
+      "GET /sync/current": null,
+      "POST /sync": { status: 202, body: job() },
+    });
+    render(<App />);
+    await waitFor(() => expect(sse.isOpen("/sync/events")).toBe(true));
+    expect(panel()).toHaveTextContent("No Sync yet");
+
+    await userEvent.click(syncButton());
+
+    expect(calls).toContainEqual(expect.objectContaining({ method: "POST", path: "/sync" }));
+    expect(within(panel()).getByText("queued")).toBeInTheDocument();
+    expect(syncButton()).toHaveTextContent("Syncing…");
+
+    act(() => sse.emit("/sync/events", job({ status: "running", started_at: "2026-12-09T12:00:00Z", fetched: 2 })));
+    expect(within(panel()).getByText("running")).toBeInTheDocument();
+    expect(within(panel()).getByText("Fetched").nextSibling).toHaveTextContent("2");
+
+    act(() =>
+      sse.emit(
+        "/sync/events",
+        job({ status: "succeeded", started_at: "2026-12-09T12:00:00Z", finished_at: "2026-12-09T12:01:00Z", fetched: 2, classified: 2 }),
+      ),
+    );
+    expect(within(panel()).getByText("succeeded")).toBeInTheDocument();
+    expect(syncButton()).toHaveTextContent(/^Sync$/);
+    await waitFor(() => expect(calls.filter((c) => c.path === "/topics")).toHaveLength(2));
+  });
+
+  it("says a Sync is already running when one is in progress", async () => {
+    mockApi({
+      "GET /topics": topics,
+      "GET /sync/current": null,
+      "POST /sync": { status: 409, body: job({ id: 3, status: "running" }) },
+    });
+    render(<App />);
+    await within(panel()).findByText("No Sync yet.");
+
+    await userEvent.click(syncButton());
+
+    expect(await within(panel()).findByText("A Sync is already running.")).toBeInTheDocument();
+    expect(panel()).toHaveTextContent("Sync #3");
+    expect(within(panel()).getByText("running")).toBeInTheDocument();
+  });
+
+  it("shows why a failed Sync Job failed", async () => {
+    mockApi({
+      "GET /topics": topics,
+      "GET /sync/current": job({ status: "failed", error: "Gmail is unreachable" }),
+    });
+
+    render(<App />);
+
+    expect(await within(panel()).findByText("failed")).toBeInTheDocument();
+    expect(panel()).toHaveTextContent("Gmail is unreachable");
+  });
+});
