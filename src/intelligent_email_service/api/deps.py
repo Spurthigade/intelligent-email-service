@@ -6,6 +6,7 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
+from intelligent_email_service.auth.session import AuthSession
 from intelligent_email_service.llm.base import LLMClient
 from intelligent_email_service.mailbox.base import Mailbox
 
@@ -16,6 +17,8 @@ class AppDeps:
     mailbox: Mailbox
     llm: LLMClient
     clock: Callable[[], datetime]
+    auth: AuthSession
+    frontend_url: str = "http://localhost:5173"
 
 
 def _get_deps(request: Request) -> AppDeps:
