@@ -56,3 +56,9 @@ export function mockApi(routes: Record<string, Route | unknown>) {
 function isRoute(value: unknown): value is Route {
   return typeof value === "object" && value !== null && "body" in value && "status" in value;
 }
+
+/** mockApi with a signed-in auth status, unless the routes set one. Mutating `routes` later still applies. */
+export function mockSignedInApi(routes: Record<string, unknown>) {
+  routes["GET /auth/status"] ??= { status: "signed_in" };
+  return mockApi(routes);
+}

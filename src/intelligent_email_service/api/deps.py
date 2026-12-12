@@ -6,6 +6,7 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
+from intelligent_email_service.auth.session import AuthSession
 from intelligent_email_service.keychain import KeyStore
 from intelligent_email_service.llm.base import LLMClient
 from intelligent_email_service.mailbox.base import Mailbox
@@ -20,6 +21,8 @@ class AppDeps:
     clock: Callable[[], datetime]
     keys: KeyStore
     default_model: ModelSettings
+    auth: AuthSession
+    frontend_url: str = "http://localhost:5173"
 
 
 def _get_deps(request: Request) -> AppDeps:

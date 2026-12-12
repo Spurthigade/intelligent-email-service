@@ -9,6 +9,8 @@ class Settings(BaseSettings):
     database_path: Path = Path("data/app.sqlite3")
     host: str = "127.0.0.1"
     port: int = 8000
+    frontend_url: str = "http://localhost:5173"
+    google_client_file: Path = Path("client_secret.json")
 
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:7b"

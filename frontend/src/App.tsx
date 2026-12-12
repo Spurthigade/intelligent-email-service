@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { isActive } from "./api/sync";
+import { AuthControls } from "./components/AuthControls";
 import { DigestsPage } from "./components/DigestsPage";
 import { NewTopicModal } from "./components/NewTopicModal";
 import { SettingsPage } from "./components/SettingsPage";
@@ -23,9 +24,11 @@ export function App() {
     <div className="shell">
       <header className="topbar">
         <strong>Inbox Organizer</strong>
-        <button type="button" className="primary" onClick={() => void sync.start()}>
-          {isActive(sync.state.job) ? "Syncing…" : "Sync"}
-        </button>
+        <AuthControls>
+          <button type="button" className="primary" onClick={() => void sync.start()}>
+            {isActive(sync.state.job) ? "Syncing…" : "Sync"}
+          </button>
+        </AuthControls>
       </header>
 
       <Sidebar topics={topics} view={view} onNavigate={setSelected} onAddTopic={() => setAdding(true)} />

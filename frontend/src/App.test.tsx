@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { App } from "./App";
 import { mockApi } from "./test/mockApi";
 
@@ -9,15 +9,16 @@ const topics = [
   { name: "promotions", description: "Marketing.", auto_trash: true, conversation_count: 0 },
   { name: "other", description: "Anything else.", auto_trash: false, conversation_count: 1 },
 ];
+const signedIn = { status: "signed_in" };
 
 describe("App shell", () => {
   it("shows the top bar, Topics sidebar with counts and an empty Sync status panel", async () => {
-    mockApi({ "GET /topics": topics, "GET /sync/current": null });
+    mockApi({ "GET /topics": topics, "GET /auth/status": signedIn, "GET /sync/current": null });
 
     render(<App />);
 
     expect(screen.getByRole("banner")).toHaveTextContent("Inbox Organizer");
-    expect(within(screen.getByRole("banner")).getByRole("button", { name: "Sync" })).toBeInTheDocument();
+    expect(await within(screen.getByRole("banner")).findByRole("button", { name: "Sync" })).toBeInTheDocument();
 
     const sidebar = screen.getByRole("navigation");
     expect(within(sidebar).getByText("Topics")).toBeInTheDocument();
@@ -35,7 +36,7 @@ describe("App shell", () => {
   });
 
   it("shows the first Topic by default and another Topic when clicked", async () => {
-    mockApi({ "GET /topics": topics, "GET /sync/current": null });
+    mockApi({ "GET /topics": topics, "GET /auth/status": signedIn, "GET /sync/current": null });
     render(<App />);
 
     expect(await screen.findByRole("heading", { level: 2, name: "newsletters" })).toBeInTheDocument();
@@ -47,7 +48,7 @@ describe("App shell", () => {
   });
 
   it("opens the empty Trash Digests and Settings pages", async () => {
-    mockApi({ "GET /topics": topics, "GET /sync/current": null });
+    mockApi({ "GET /topics": topics, "GET /auth/status": signedIn, "GET /sync/current": null });
     render(<App />);
     await screen.findByRole("heading", { level: 2, name: "newsletters" });
 
@@ -60,9 +61,66 @@ describe("App shell", () => {
   });
 
   it("shows an error when Topics can't be loaded", async () => {
-    mockApi({ "GET /topics": { status: 500, body: { detail: "boom" } } });
+    mockApi({ "GET /topics": { status: 500, body: { detail: "boom" } }, "GET /auth/status": signedIn });
     render(<App />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load Topics");
+  });
+});
+
+describe("Sign-in gate", () => {
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it("offers Google sign-in and hides Sync when signed out", async () => {
+    mockApi({ "GET /topics": topics, "GET /auth/status": { status: "signed_out" } });
+    render(<App />);
+
+    const banner = screen.getByRole("banner");
+    const signIn = await within(banner).findByRole("link", { name: "Sign in with Google" });
+    expect(signIn).toHaveAttribute("href", "/api/auth/login");
+    expect(within(banner).queryByRole("button", { name: "Sync" })).not.toBeInTheDocument();
+  });
+
+  it("shows Sync and Sign out when signed in", async () => {
+    mockApi({ "GET /topics": topics, "GET /auth/status": signedIn });
+    render(<App />);
+
+    const banner = screen.getByRole("banner");
+    expect(await within(banner).findByRole("button", { name: "Sync" })).toBeInTheDocument();
+    expect(within(banner).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    expect(within(banner).queryByRole("link", { name: "Sign in with Google" })).not.toBeInTheDocument();
+  });
+
+  it("signs out and offers sign-in again", async () => {
+    const { calls } = mockApi({
+      "GET /topics": topics,
+      "GET /auth/status": signedIn,
+      "POST /auth/logout": { status: "signed_out" },
+    });
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+
+    expect(await screen.findByRole("link", { name: "Sign in with Google" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sync" })).not.toBeInTheDocument();
+    expect(calls).toContainEqual({ method: "POST", path: "/auth/logout", body: undefined });
+  });
+
+  it("asks to sign in again when Google rejected the saved login", async () => {
+    mockApi({ "GET /topics": topics, "GET /auth/status": { status: "needs_reauth" } });
+    render(<App />);
+
+    const banner = screen.getByRole("banner");
+    expect(await within(banner).findByRole("link", { name: "Sign in with Google" })).toBeInTheDocument();
+    expect(banner).toHaveTextContent("Your Google sign-in expired");
+    expect(within(banner).queryByRole("button", { name: "Sync" })).not.toBeInTheDocument();
+  });
+
+  it("explains a failed sign-in", async () => {
+    window.history.replaceState(null, "", "/?auth_error=access_denied");
+    mockApi({ "GET /topics": topics, "GET /auth/status": { status: "signed_out" } });
+    render(<App />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sign-in with Google failed (access_denied)");
   });
 });

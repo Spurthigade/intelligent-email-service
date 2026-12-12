@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { App } from "./App";
-import { mockApi } from "./test/mockApi";
+import { mockSignedInApi as mockApi } from "./test/mockApi";
 
 const newsletters = { name: "newsletters", description: "Newsletters.", auto_trash: false, conversation_count: 3 };
 const other = { name: "other", description: "Anything else.", auto_trash: false, conversation_count: 1 };
