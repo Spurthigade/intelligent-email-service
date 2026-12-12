@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { isActive } from "./api/sync";
 import { AuthControls } from "./components/AuthControls";
 import { DigestsPage } from "./components/DigestsPage";
 import { NewTopicModal } from "./components/NewTopicModal";
@@ -6,11 +7,13 @@ import { SettingsPage } from "./components/SettingsPage";
 import { Sidebar } from "./components/Sidebar";
 import { SyncStatusPanel } from "./components/SyncStatusPanel";
 import { TopicPage } from "./components/TopicPage";
+import { useSyncJob } from "./hooks/useSyncJob";
 import { useTopics } from "./hooks/useTopics";
 import type { View } from "./view";
 
 export function App() {
   const { state, reload } = useTopics();
+  const sync = useSyncJob(reload);
   const [selected, setSelected] = useState<View | null>(null);
   const [adding, setAdding] = useState(false);
   const topics = state.status === "loaded" ? state.topics : [];
@@ -21,7 +24,11 @@ export function App() {
     <div className="shell">
       <header className="topbar">
         <strong>Inbox Organizer</strong>
-        <AuthControls />
+        <AuthControls>
+          <button type="button" className="primary" onClick={() => void sync.start()}>
+            {isActive(sync.state.job) ? "Syncing…" : "Sync"}
+          </button>
+        </AuthControls>
       </header>
 
       <Sidebar topics={topics} view={view} onNavigate={setSelected} onAddTopic={() => setAdding(true)} />
@@ -38,7 +45,7 @@ export function App() {
         {view?.kind === "settings" && <SettingsPage />}
       </main>
 
-      <SyncStatusPanel />
+      <SyncStatusPanel state={sync.state} />
 
       {adding && (
         <NewTopicModal

@@ -1,0 +1,309 @@
+import asyncio
+import json
+import threading
+import time
+from dataclasses import replace
+from datetime import datetime, timedelta
+
+from fastapi.testclient import TestClient
+
+from intelligent_email_service.app import create_app
+from intelligent_email_service.llm.exceptions import LLMConnectionError
+from intelligent_email_service.mailbox.base import MailboxError
+from intelligent_email_service.services.classification import (
+    CLASSIFICATION_PROMPT_KEY,
+)
+from tests.support import NOW
+
+TERMINAL = {"succeeded", "failed"}
+
+
+def wait_for_sync(client) -> dict:
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        job = client.get("/sync/current").json()
+        if job and job["status"] in TERMINAL:
+            return job
+        time.sleep(0.01)
+    raise AssertionError("Sync Job did not finish")
+
+
+def classify_as(llm, topic: str, priority: str = "low") -> None:
+    llm.script(
+        CLASSIFICATION_PROMPT_KEY,
+        json.dumps({"topic": topic, "priority": priority}),
+    )
+
+
+def test_no_sync_job_before_the_first_sync(client):
+    response = client.get("/sync/current")
+
+    assert response.status_code == 200
+    assert response.json() is None
+
+
+def test_sync_classifies_new_conversations_and_reports_counts(
+    client, mailbox, llm
+):
+    mailbox.add_email("c1", "shop@example.com", "Order", "Paid", NOW - timedelta(1))
+    mailbox.add_email("c2", "news@example.com", "Weekly", "News", NOW - timedelta(2))
+    classify_as(llm, "receipts")
+
+    response = client.post("/sync")
+
+    assert response.status_code == 202
+    assert response.json()["status"] == "queued"
+    job = wait_for_sync(client)
+    assert job["status"] == "succeeded"
+    assert (job["fetched"], job["classified"], job["failed"], job["trashed"]) == (
+        2, 2, 0, 0,
+    )
+    counts = {t["name"]: t["conversation_count"] for t in client.get("/topics").json()}
+    assert counts["receipts"] == 2
+
+
+def conversation_ids(client, topic: str) -> set[str]:
+    return {c["id"] for c in client.get(f"/topics/{topic}/conversations").json()}
+
+
+def test_first_sync_covers_the_last_three_days(client, mailbox, llm):
+    mailbox.add_email("old", "a@example.com", "Old", "Old", NOW - timedelta(days=4))
+    mailbox.add_email("new", "b@example.com", "New", "New", NOW - timedelta(days=2))
+    classify_as(llm, "other")
+
+    client.post("/sync")
+    job = wait_for_sync(client)
+
+    assert job["fetched"] == 1
+    assert datetime.fromisoformat(job["window_start"]) == NOW - timedelta(days=3)
+    assert conversation_ids(client, "other") == {"new"}
+
+
+def test_later_sync_covers_everything_since_the_last_succeeded_sync_without_cap(
+    client, mailbox, llm, clock
+):
+    classify_as(llm, "other")
+    mailbox.add_email("c1", "a@example.com", "First", "Hi", NOW - timedelta(days=1))
+    client.post("/sync")
+    wait_for_sync(client)
+
+    clock.now = NOW + timedelta(days=30)
+    mailbox.add_email("c2", "b@example.com", "Mid", "Hi", NOW + timedelta(days=10))
+    client.post("/sync")
+    job = wait_for_sync(client)
+
+    assert datetime.fromisoformat(job["window_start"]) == NOW
+    assert (job["fetched"], job["classified"]) == (1, 1)
+    assert conversation_ids(client, "other") == {"c1", "c2"}
+
+
+def test_sync_includes_spam_and_excludes_trash(client, mailbox, llm):
+    classify_as(llm, "other")
+    mailbox.add_email("spam", "x@spam.test", "Win", "$", NOW - timedelta(1), spam=True)
+    mailbox.add_email("bin", "y@example.com", "Gone", "Gone", NOW - timedelta(1))
+    mailbox.add_email("inbox", "z@example.com", "Hi", "Hi", NOW - timedelta(1))
+    client.portal.call(mailbox.trash_conversation, "bin")
+
+    client.post("/sync")
+    job = wait_for_sync(client)
+
+    assert job["fetched"] == 2
+    assert conversation_ids(client, "other") == {"spam", "inbox"}
+
+
+def test_new_conversation_is_classified_on_its_first_email_even_outside_the_window(
+    client, mailbox, llm
+):
+    classify_as(llm, "receipts", "medium")
+    mailbox.add_email(
+        "c1", "me@example.com", "Invoice?", "Old self-sent question",
+        NOW - timedelta(days=10), to=["shop@example.com"],
+    )
+    mailbox.add_email("c1", "shop@example.com", "Re: Invoice?", "Reply", NOW)
+
+    client.post("/sync")
+    job = wait_for_sync(client)
+
+    assert (job["fetched"], job["classified"]) == (1, 1)
+    [messages] = llm.calls
+    assert "Old self-sent question" in messages[-1].content
+    assert "Reply" not in messages[-1].content
+    [row] = client.get("/topics/receipts/conversations").json()
+    assert (row["priority"], row["first_sender"], row["subject"]) == (
+        "medium", "me@example.com", "Invoice?",
+    )
+    assert row["email_count"] == 2
+    assert row["classification_failed"] is False
+
+
+def test_known_conversation_only_has_its_metadata_updated(
+    client, mailbox, llm, clock
+):
+    classify_as(llm, "receipts", "low")
+    mailbox.add_email("c1", "shop@example.com", "Order", "Paid", NOW - timedelta(1))
+    client.post("/sync")
+    wait_for_sync(client)
+
+    classify_as(llm, "social", "high")
+    clock.now = NOW + timedelta(hours=2)
+    reply_at = NOW + timedelta(hours=1)
+    mailbox.add_email("c1", "friend@example.com", "Re: Order", "Shipped", reply_at)
+    client.post("/sync")
+    job = wait_for_sync(client)
+
+    assert (job["fetched"], job["classified"], job["failed"]) == (1, 0, 0)
+    assert len(llm.calls) == 1
+    [row] = client.get("/topics/receipts/conversations").json()
+    assert (row["priority"], row["first_sender"]) == ("low", "shop@example.com")
+    assert row["email_count"] == 2
+    assert row["snippet"] == "Shipped"
+    assert datetime.fromisoformat(row["latest_received_at"]) == reply_at
+
+
+def test_email_bodies_are_never_written_to_the_database(client, deps, mailbox, llm):
+    classify_as(llm, "other")
+    body = "x" * 100 + " SECRET-BODY-MARKER"
+    mailbox.add_email("c1", "a@example.com", "Hi", body, NOW - timedelta(1))
+
+    client.post("/sync")
+    wait_for_sync(client)
+
+    assert conversation_ids(client, "other") == {"c1"}
+    assert "SECRET-BODY-MARKER" not in "\n".join(deps.db.iterdump())
+
+
+def test_failed_classification_goes_to_other_and_is_never_retried(
+    client, mailbox, llm, clock
+):
+    llm.script(CLASSIFICATION_PROMPT_KEY, "not json")
+    mailbox.add_email("c1", "a@example.com", "Hmm", "Hmm", NOW - timedelta(1))
+
+    client.post("/sync")
+    job = wait_for_sync(client)
+
+    assert job["status"] == "succeeded"
+    assert (job["fetched"], job["classified"], job["failed"]) == (1, 0, 1)
+    [failed] = client.get("/topics/other/conversations").json()
+    assert (failed["id"], failed["classification_failed"]) == ("c1", True)
+    assert failed["priority"] == "low"
+
+    calls = len(llm.calls)
+    clock.now = NOW + timedelta(hours=1)
+    mailbox.add_email("c1", "a@example.com", "Re: Hmm", "More", NOW)
+    client.post("/sync")
+    wait_for_sync(client)
+
+    assert len(llm.calls) == calls
+    assert conversation_ids(client, "other") == {"c1"}
+
+
+class GatedMailbox:
+    def __init__(self, mailbox) -> None:
+        self.mailbox = mailbox
+        self.gate = threading.Event()
+
+    async def list_conversation_ids(self, *, since):
+        while not self.gate.is_set():
+            await asyncio.sleep(0.005)
+        return await self.mailbox.list_conversation_ids(since=since)
+
+    async def get_conversation(self, conversation_id):
+        return await self.mailbox.get_conversation(conversation_id)
+
+
+def test_only_one_sync_job_runs_at_a_time(deps, mailbox, llm):
+    classify_as(llm, "other")
+    mailbox.add_email("c1", "a@example.com", "Hi", "Hi", NOW - timedelta(1))
+    gated = GatedMailbox(mailbox)
+
+    with TestClient(create_app(replace(deps, mailbox=gated))) as client:
+        first = client.post("/sync")
+        second = client.post("/sync")
+
+        assert second.status_code == 409
+        assert second.json()["id"] == first.json()["id"]
+        assert second.json()["status"] in ("queued", "running")
+
+        gated.gate.set()
+        job = wait_for_sync(client)
+        assert (job["id"], job["status"]) == (first.json()["id"], "succeeded")
+        assert client.post("/sync").status_code == 202
+        wait_for_sync(client)
+
+
+def test_job_updates_are_pushed_over_sse(client, mailbox, llm):
+    classify_as(llm, "other")
+    mailbox.add_email("c1", "a@example.com", "Hi", "Hi", NOW - timedelta(1))
+    mailbox.add_email("c2", "b@example.com", "Yo", "Yo", NOW - timedelta(1))
+
+    with client.stream("GET", "/sync/events") as stream:
+        assert stream.headers["content-type"].startswith("text/event-stream")
+        lines = stream.iter_lines()
+        assert next(lines) == ": connected"
+        job_id = client.post("/sync").json()["id"]
+        updates = []
+        for line in lines:
+            if line.startswith("data: "):
+                updates.append(json.loads(line.removeprefix("data: ")))
+                if updates[-1]["status"] in TERMINAL:
+                    break
+
+    assert {update["id"] for update in updates} == {job_id}
+    statuses = [update["status"] for update in updates]
+    assert statuses[:2] == ["queued", "running"]
+    assert statuses[-1] == "succeeded"
+    assert [u["fetched"] for u in updates if u["status"] == "running"][-1] == 2
+    assert (updates[-1]["fetched"], updates[-1]["classified"]) == (2, 2)
+
+
+class BrokenMailbox:
+    def __init__(self, mailbox) -> None:
+        self.mailbox = mailbox
+        self.broken = True
+
+    async def list_conversation_ids(self, *, since):
+        if self.broken:
+            raise MailboxError("Gmail is unreachable")
+        return await self.mailbox.list_conversation_ids(since=since)
+
+    async def get_conversation(self, conversation_id):
+        return await self.mailbox.get_conversation(conversation_id)
+
+
+def test_mailbox_error_fails_the_job_and_does_not_advance_the_window(
+    deps, mailbox, llm, clock
+):
+    classify_as(llm, "other")
+    mailbox.add_email("c1", "a@example.com", "Hi", "Hi", NOW - timedelta(days=2))
+    broken = BrokenMailbox(mailbox)
+
+    with TestClient(create_app(replace(deps, mailbox=broken))) as client:
+        client.post("/sync")
+        job = wait_for_sync(client)
+
+        assert job["status"] == "failed"
+        assert job["error"] == "Gmail is unreachable"
+        assert job["finished_at"] is not None
+
+        broken.broken = False
+        clock.now = NOW + timedelta(hours=1)
+        client.post("/sync")
+        job = wait_for_sync(client)
+
+    assert job["status"] == "succeeded"
+    assert datetime.fromisoformat(job["window_start"]) == clock.now - timedelta(3)
+    assert job["fetched"] == 1
+
+
+def test_unreachable_model_fails_the_job_instead_of_failing_classifications(
+    client, mailbox, llm
+):
+    llm.script(CLASSIFICATION_PROMPT_KEY, LLMConnectionError("Ollama is down"))
+    mailbox.add_email("c1", "a@example.com", "Hi", "Hi", NOW - timedelta(1))
+
+    client.post("/sync")
+    job = wait_for_sync(client)
+
+    assert job["status"] == "failed"
+    assert job["error"] == "Ollama is down"
+    assert conversation_ids(client, "other") == set()

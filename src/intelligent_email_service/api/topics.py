@@ -4,6 +4,10 @@ from pydantic import BaseModel, ConfigDict, StrictBool
 from intelligent_email_service.api.deps import Deps
 from intelligent_email_service.models.classification import Topic
 from intelligent_email_service.store import topics as store
+from intelligent_email_service.store.conversations import (
+    ConversationRow,
+    list_conversations,
+)
 from intelligent_email_service.store.topics import TopicExistsError, TopicSummary
 
 router = APIRouter()
@@ -18,6 +22,11 @@ class TopicUpdate(BaseModel):
 @router.get("/topics")
 async def get_topics(deps: Deps) -> list[TopicSummary]:
     return store.list_topics(deps.db)
+
+
+@router.get("/topics/{name}/conversations")
+async def get_conversations(name: str, deps: Deps) -> list[ConversationRow]:
+    return list_conversations(deps.db, name)
 
 
 @router.post("/topics", status_code=201)

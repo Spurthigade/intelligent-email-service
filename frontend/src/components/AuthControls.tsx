@@ -1,7 +1,8 @@
+import type { ReactNode } from "react";
 import { LOGIN_URL } from "../api/auth";
 import { useAuth, useSignInError } from "../hooks/useAuth";
 
-export function AuthControls() {
+export function AuthControls({ children }: { children?: ReactNode }) {
   const { state, logout } = useAuth();
   const signInError = useSignInError();
 
@@ -25,9 +26,7 @@ export function AuthControls() {
       )}
       {state.status === "signed_in" && (
         <>
-          <button type="button" className="primary" disabled>
-            Sync
-          </button>
+          {children}
           <button type="button" onClick={() => void logout()}>
             Sign out
           </button>

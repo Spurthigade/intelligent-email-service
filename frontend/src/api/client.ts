@@ -2,6 +2,7 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly data: unknown = null,
   ) {
     super(message);
   }
@@ -20,7 +21,7 @@ export async function request<T>(
   });
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new ApiError(response.status, detailOf(data) ?? `HTTP ${response.status}`);
+    throw new ApiError(response.status, detailOf(data) ?? `HTTP ${response.status}`, data);
   }
   return parse(data);
 }

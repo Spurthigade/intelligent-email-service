@@ -25,6 +25,13 @@ _SUMMARY_QUERY = """
 """
 
 
+def load_topics(db: sqlite3.Connection) -> list[Topic]:
+    rows = db.execute(
+        "SELECT name, description, auto_trash FROM topics ORDER BY rowid"
+    ).fetchall()
+    return [Topic.model_validate(dict(row)) for row in rows]
+
+
 def list_topics(db: sqlite3.Connection) -> list[TopicSummary]:
     rows = db.execute(
         _SUMMARY_QUERY + " GROUP BY t.name ORDER BY t.name = 'other', t.rowid"
