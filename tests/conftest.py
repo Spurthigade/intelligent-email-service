@@ -7,8 +7,10 @@ from intelligent_email_service.app import AppDeps, create_app
 from intelligent_email_service.auth.secrets import InMemorySecretStore
 from intelligent_email_service.auth.session import AuthSession
 from intelligent_email_service.db import connect
+from intelligent_email_service.keychain import InMemoryKeyStore
 from intelligent_email_service.llm.fake import FakeLLMClient
 from intelligent_email_service.mailbox.fake import FakeMailbox
+from intelligent_email_service.models.settings import ModelSettings
 from tests.fake_google import FakeGoogle, make_auth
 from tests.support import FakeClock
 
@@ -26,6 +28,11 @@ def mailbox(clock: FakeClock) -> FakeMailbox:
 @pytest.fixture
 def llm() -> FakeLLMClient:
     return FakeLLMClient()
+
+
+@pytest.fixture
+def keys() -> InMemoryKeyStore:
+    return InMemoryKeyStore()
 
 
 @pytest.fixture
@@ -47,10 +54,20 @@ def auth(
 
 @pytest.fixture
 def deps(
-    mailbox: FakeMailbox, llm: FakeLLMClient, clock: FakeClock, auth: AuthSession
+    mailbox: FakeMailbox,
+    llm: FakeLLMClient,
+    clock: FakeClock,
+    keys: InMemoryKeyStore,
+    auth: AuthSession,
 ) -> AppDeps:
     return AppDeps(
-        db=connect(":memory:"), mailbox=mailbox, llm=llm, clock=clock, auth=auth
+        db=connect(":memory:"),
+        mailbox=mailbox,
+        llm=llm,
+        clock=clock,
+        keys=keys,
+        default_model=ModelSettings(provider="ollama", model="qwen2.5:7b"),
+        auth=auth,
     )
 
 

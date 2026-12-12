@@ -33,3 +33,18 @@ def test_database_is_created_on_start_and_kept_across_restarts(tmp_path, deps):
 
     assert [t["name"] for t in topics] == SEEDED
     assert {t["name"]: t["conversation_count"] for t in topics}["receipts"] == 1
+
+
+def test_created_and_toggled_topics_survive_a_restart(tmp_path, deps):
+    path = str(tmp_path / "app.sqlite3")
+
+    with start(path, deps) as first:
+        first.post("/topics", json={"name": "jobs", "description": "Job mail."})
+        first.patch("/topics/other", json={"auto_trash": True})
+        first.app.state.deps.db.close()
+
+    with start(path, deps) as second:
+        topics = {t["name"]: t for t in second.get("/topics").json()}
+
+    assert topics["jobs"]["description"] == "Job mail."
+    assert topics["other"]["auto_trash"] is True
