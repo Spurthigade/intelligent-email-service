@@ -4,11 +4,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from intelligent_email_service.app import AppDeps, create_app
+from intelligent_email_service.auth.secrets import InMemorySecretStore
+from intelligent_email_service.auth.session import AuthSession
 from intelligent_email_service.db import connect
 from intelligent_email_service.keychain import InMemoryKeyStore
 from intelligent_email_service.llm.fake import FakeLLMClient
 from intelligent_email_service.mailbox.fake import FakeMailbox
 from intelligent_email_service.models.settings import ModelSettings
+from tests.fake_google import FakeGoogle, make_auth
 from tests.support import FakeClock
 
 
@@ -33,8 +36,29 @@ def keys() -> InMemoryKeyStore:
 
 
 @pytest.fixture
+def secrets() -> InMemorySecretStore:
+    return InMemorySecretStore()
+
+
+@pytest.fixture
+def google() -> FakeGoogle:
+    return FakeGoogle()
+
+
+@pytest.fixture
+def auth(
+    secrets: InMemorySecretStore, google: FakeGoogle, clock: FakeClock
+) -> AuthSession:
+    return make_auth(secrets, google, clock)
+
+
+@pytest.fixture
 def deps(
-    mailbox: FakeMailbox, llm: FakeLLMClient, clock: FakeClock, keys: InMemoryKeyStore
+    mailbox: FakeMailbox,
+    llm: FakeLLMClient,
+    clock: FakeClock,
+    keys: InMemoryKeyStore,
+    auth: AuthSession,
 ) -> AppDeps:
     return AppDeps(
         db=connect(":memory:"),
@@ -43,6 +67,7 @@ def deps(
         clock=clock,
         keys=keys,
         default_model=ModelSettings(provider="ollama", model="qwen2.5:7b"),
+        auth=auth,
     )
 
 

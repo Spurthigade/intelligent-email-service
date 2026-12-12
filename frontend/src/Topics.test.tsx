@@ -2,7 +2,12 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { App } from "./App";
-import { mockApi } from "./test/mockApi";
+import { mockApi as mockBackend } from "./test/mockApi";
+
+function mockApi(routes: Record<string, unknown>) {
+  routes["GET /auth/status"] = { status: "signed_in" };
+  return mockBackend(routes);
+}
 
 const newsletters = { name: "newsletters", description: "Newsletters.", auto_trash: false, conversation_count: 3 };
 const other = { name: "other", description: "Anything else.", auto_trash: false, conversation_count: 1 };
