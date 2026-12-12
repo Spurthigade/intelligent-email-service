@@ -21,11 +21,19 @@ class ConversationRow(BaseModel):
     is_read: bool
 
 
-def is_known(db: sqlite3.Connection, conversation_id: str) -> bool:
+class KnownConversation(BaseModel):
+    trashed: bool
+    latest_received_at: datetime
+
+
+def get_known(
+    db: sqlite3.Connection, conversation_id: str
+) -> KnownConversation | None:
     row = db.execute(
-        "SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)
+        "SELECT trashed, latest_received_at FROM conversations WHERE id = ?",
+        (conversation_id,),
     ).fetchone()
-    return row is not None
+    return None if row is None else KnownConversation.model_validate(dict(row))
 
 
 def insert_classified(
@@ -36,6 +44,7 @@ def insert_classified(
     priority: Priority,
     failed: bool,
     classified_at: datetime,
+    trashed: bool = False,
 ) -> None:
     first, latest = conversation.first_email, conversation.latest_email
     with db:
@@ -43,8 +52,8 @@ def insert_classified(
             """
             INSERT INTO conversations (id, topic, priority, classification_failed,
                 first_sender, subject, snippet, first_received_at,
-                latest_received_at, email_count, classified_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                latest_received_at, email_count, classified_at, trashed)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 conversation.id,
@@ -58,6 +67,7 @@ def insert_classified(
                 latest.received_at.isoformat(),
                 len(conversation.emails),
                 classified_at.isoformat(),
+                trashed,
             ),
         )
 

@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "./App";
-import { mockApi } from "./test/mockApi";
+import { mockApi, mockSignedInApi } from "./test/mockApi";
 
 const topics = [
   { name: "newsletters", description: "Newsletters.", auto_trash: false, conversation_count: 3 },
@@ -48,13 +48,13 @@ describe("App shell", () => {
   });
 
   it("opens the empty Trash Digests and Settings pages", async () => {
-    mockApi({ "GET /topics": topics, "GET /auth/status": signedIn, "GET /sync/current": null });
+    mockSignedInApi({ "GET /topics": topics, "GET /sync/current": null, "GET /digests": [] });
     render(<App />);
     await screen.findByRole("heading", { level: 2, name: "newsletters" });
 
     await userEvent.click(screen.getByRole("button", { name: "Trash Digests" }));
     expect(screen.getByRole("heading", { level: 2, name: "Trash Digests" })).toBeInTheDocument();
-    expect(screen.getByText("Nothing trashed yet.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing trashed yet.")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(screen.getByRole("heading", { level: 2, name: "Settings" })).toBeInTheDocument();

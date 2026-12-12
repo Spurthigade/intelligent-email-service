@@ -13,8 +13,10 @@ from intelligent_email_service.models.classification import (
     Priority,
     Topic,
 )
+from intelligent_email_service.models.email import Email
 from intelligent_email_service.services.classification import ClassificationService
-from intelligent_email_service.store import conversations, sync_jobs
+from intelligent_email_service.services.trash_digest import TrashDigestWriter
+from intelligent_email_service.store import conversations, digests, sync_jobs
 from intelligent_email_service.store.sync_jobs import SyncJob
 from intelligent_email_service.store.topics import load_topics
 
@@ -34,7 +36,9 @@ class SyncJobs:
         self._db = db
         self._mailbox = mailbox
         self._clock = clock
-        self._classifier = ClassificationService(StructuredLLMClient(llm))
+        structured = StructuredLLMClient(llm)
+        self._classifier = ClassificationService(structured)
+        self._digest_writer = TrashDigestWriter(structured)
         self._task: asyncio.Task[None] | None = None
         self._subscribers: set[asyncio.Queue[SyncJob]] = set()
 
@@ -107,7 +111,16 @@ class SyncJobs:
         job.fetched += sum(
             email.received_at >= job.window_start for email in conversation.emails
         )
-        if conversations.is_known(self._db, conversation_id):
+        known = conversations.get_known(self._db, conversation_id)
+        if known is not None:
+            if known.trashed:
+                new_emails = [
+                    email
+                    for email in conversation.emails
+                    if email.received_at > known.latest_received_at
+                ]
+                if new_emails:
+                    await self._auto_trash(job, conversation_id, new_emails)
             conversations.update_metadata(self._db, conversation)
             return
         now = self._clock()
@@ -118,6 +131,13 @@ class SyncJobs:
             failed = False
         except LLMStructuredOutputError:
             result, failed = FAILED_CLASSIFICATION, True
+        auto_trash = {topic.name: topic.auto_trash for topic in topics}
+        trashed = (
+            not failed
+            and auto_trash.get(result.topic, False)
+            and result.priority != Priority.HIGH
+            and await self._auto_trash(job, conversation_id, conversation.emails)
+        )
         conversations.insert_classified(
             self._db,
             conversation,
@@ -125,11 +145,28 @@ class SyncJobs:
             priority=result.priority,
             failed=failed,
             classified_at=now,
+            trashed=trashed,
         )
         if failed:
             job.failed += 1
         else:
             job.classified += 1
+
+    async def _auto_trash(
+        self, job: SyncJob, conversation_id: str, emails: list[Email]
+    ) -> bool:
+        """Write Digest entries for `emails`, then trash the whole Conversation.
+
+        Returns False, leaving the Mailbox untouched, if an entry can't be written.
+        """
+        try:
+            entries = [await self._digest_writer.entry_for(e) for e in emails]
+        except LLMStructuredOutputError:
+            return False
+        await self._mailbox.trash_conversation(conversation_id)
+        digests.add_entries(self._db, job.id, entries, created_at=self._clock())
+        job.trashed += len(entries)
+        return True
 
 
 def _first_cause(error: BaseException) -> BaseException:
