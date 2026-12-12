@@ -1,5 +1,6 @@
 import sqlite3
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -77,15 +78,25 @@ def update_metadata(db: sqlite3.Connection, conversation: Conversation) -> None:
         )
 
 
+ConversationSort = Literal["priority", "newest", "oldest"]
+
+_ORDER_BY: dict[ConversationSort, str] = {
+    "priority": "CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,"
+    " latest_received_at DESC",
+    "newest": "latest_received_at DESC",
+    "oldest": "latest_received_at ASC",
+}
+
+
 def list_conversations(
-    db: sqlite3.Connection, topic: str
+    db: sqlite3.Connection, topic: str, sort: ConversationSort = "priority"
 ) -> list[ConversationRow]:
     rows = db.execute(
-        """
+        f"""
         SELECT id, topic, priority, classification_failed, first_sender, subject,
                snippet, first_received_at, latest_received_at, email_count, is_read
         FROM conversations WHERE topic = ? AND trashed = 0
-        ORDER BY latest_received_at DESC
+        ORDER BY {_ORDER_BY[sort]}, id
         """,
         (topic,),
     ).fetchall()

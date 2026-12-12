@@ -14,6 +14,20 @@ hr { border: 0; border-top: 1px solid #eaeef2; margin: 12px 0; }
 .label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #656d76; margin-bottom: 6px; }
 .error { color: #cf222e; }
 .tag { font-size: 11px; background: #eaeef2; border-radius: 10px; padding: 0 6px; margin-left: 6px; }
+.tag.warn { background: #fff1e5; color: #bc4c00; }
+.nowrap { white-space: nowrap; }
+.pri { display: inline-block; min-width: 54px; text-align: center; font-size: 11px; border-radius: 10px; padding: 1px 6px; text-transform: uppercase; }
+.pri-high { background: #ffebe9; color: #cf222e; }
+.pri-medium { background: #fff8c5; color: #7d4e00; }
+.pri-low { background: #eaeef2; color: #656d76; }
+
+.b-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.b-table th { text-align: left; font-weight: 500; color: #656d76; font-size: 12px; padding: 6px; border-bottom: 1px solid #d0d7de; }
+.b-table td { padding: 7px 6px; border-bottom: 1px solid #eaeef2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.b-table th:nth-child(1) { width: 80px; } .b-table th:nth-child(2) { width: 22%; } .b-table th:nth-child(4) { width: 130px; }
+.b-table tbody tr:hover { background: #ddf4ff; }
+.b-table tr.read { opacity: .7; } .b-table tr.read strong { font-weight: 500; }
+.sortable { border: 0; background: none; padding: 0; color: inherit; font-weight: inherit; } .sortable.on { color: #1f2328; }
 
 .shell { display: grid; grid-template-columns: 220px 1fr 220px; grid-template-rows: 52px 1fr; height: 100vh; }
 .topbar { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; padding: 0 16px; border-bottom: 1px solid #eaeef2; }
