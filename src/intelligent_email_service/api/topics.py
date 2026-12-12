@@ -6,6 +6,7 @@ from intelligent_email_service.models.classification import Topic
 from intelligent_email_service.store import topics as store
 from intelligent_email_service.store.conversations import (
     ConversationRow,
+    ConversationSort,
     list_conversations,
 )
 from intelligent_email_service.store.topics import TopicExistsError, TopicSummary
@@ -25,8 +26,11 @@ async def get_topics(deps: Deps) -> list[TopicSummary]:
 
 
 @router.get("/topics/{name}/conversations")
-async def get_conversations(name: str, deps: Deps) -> list[ConversationRow]:
-    return list_conversations(deps.db, name)
+async def get_conversations(
+    name: str, deps: Deps, sort: ConversationSort = "priority"
+) -> list[ConversationRow]:
+    _require(deps, name)
+    return list_conversations(deps.db, name, sort)
 
 
 @router.post("/topics", status_code=201)
