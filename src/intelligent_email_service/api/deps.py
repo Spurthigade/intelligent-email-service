@@ -6,8 +6,10 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
+from intelligent_email_service.keychain import KeyStore
 from intelligent_email_service.llm.base import LLMClient
 from intelligent_email_service.mailbox.base import Mailbox
+from intelligent_email_service.models.settings import ModelSettings
 
 
 @dataclass
@@ -16,6 +18,8 @@ class AppDeps:
     mailbox: Mailbox
     llm: LLMClient
     clock: Callable[[], datetime]
+    keys: KeyStore
+    default_model: ModelSettings
 
 
 def _get_deps(request: Request) -> AppDeps:

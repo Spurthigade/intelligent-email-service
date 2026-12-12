@@ -19,3 +19,7 @@ class LLMStructuredOutputError(LLMError):
 
 class LLMOutputTruncatedError(LLMStructuredOutputError):
     """Generation ended before the output was completed."""
+
+
+class LLMAuthenticationError(LLMError):
+    """The provider rejected the API key."""
