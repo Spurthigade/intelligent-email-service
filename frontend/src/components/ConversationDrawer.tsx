@@ -2,13 +2,19 @@ import type { OpenedConversation } from "../api/conversations";
 import { useOpenConversation } from "../hooks/useOpenConversation";
 import { ReplyComposer } from "./ReplyComposer";
 
-type Props = { id: string; subject: string; onClose: () => void; onOpened: (id: string) => void };
+type Props = {
+  id: string;
+  subject: string;
+  onClose: () => void;
+  onOpened: (id: string) => void;
+  onAuthExpired: () => void;
+};
 
 const formatDate = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-export function ConversationDrawer({ id, subject, onClose, onOpened }: Props) {
-  const state = useOpenConversation(id, onOpened);
+export function ConversationDrawer({ id, subject, onClose, onOpened, onAuthExpired }: Props) {
+  const state = useOpenConversation(id, onOpened, onAuthExpired);
   const conversation = state.status === "loaded" ? state.conversation : null;
 
   return (
@@ -25,7 +31,7 @@ export function ConversationDrawer({ id, subject, onClose, onOpened }: Props) {
         </p>
       )}
       {state.status === "loading" && <Placeholders />}
-      {conversation && <Loaded conversation={conversation} />}
+      {conversation && <Loaded conversation={conversation} onAuthExpired={onAuthExpired} />}
     </aside>
   );
 }
@@ -44,7 +50,7 @@ function Placeholders() {
   );
 }
 
-function Loaded({ conversation }: { conversation: OpenedConversation }) {
+function Loaded({ conversation, onAuthExpired }: { conversation: OpenedConversation; onAuthExpired: () => void }) {
   const { id, emails, assistant, assistantError, recipients, replyAllRecipients } = conversation;
   return (
     <>
@@ -73,6 +79,7 @@ function Loaded({ conversation }: { conversation: OpenedConversation }) {
         suggestedReply={assistant?.suggestedReply ?? ""}
         recipients={recipients}
         replyAllRecipients={replyAllRecipients}
+        onAuthExpired={onAuthExpired}
       />
     </>
   );

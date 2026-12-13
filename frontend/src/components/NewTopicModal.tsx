@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { ApiError } from "../api/client";
-import { createTopic, type NewTopic } from "../api/topics";
+import type { NewTopic } from "../api/topics";
+import { useCreateTopic } from "../hooks/useCreateTopic";
 
 const NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
 
@@ -21,23 +21,16 @@ export function NewTopicModal({ onCreated, onClose }: Props) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [autoTrash, setAutoTrash] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [invalid, setInvalid] = useState<string | null>(null);
+  const { saving, error: createError, create } = useCreateTopic(onCreated);
+  const error = invalid ?? createError;
 
-  async function handleSubmit(event: FormEvent) {
+  function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const topic = { name, description: description.trim(), autoTrash };
-    const invalid = validateTopic(topic);
-    setError(invalid);
-    if (invalid) return;
-    setSaving(true);
-    try {
-      await createTopic(topic);
-      onCreated();
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Couldn't create the Topic.");
-      setSaving(false);
-    }
+    const problem = validateTopic(topic);
+    setInvalid(problem);
+    if (!problem) void create(topic);
   }
 
   return (

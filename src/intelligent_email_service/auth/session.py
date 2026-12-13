@@ -15,7 +15,7 @@ from intelligent_email_service.auth.google import (
     OAuthError,
     TokenResponse,
 )
-from intelligent_email_service.auth.secrets import SecretStore
+from intelligent_email_service.keychain import Keychain
 
 REFRESH_TOKEN_KEY = "google_refresh_token"
 EXPIRY_MARGIN = timedelta(seconds=60)
@@ -56,12 +56,12 @@ class AuthSession:
 
     def __init__(
         self,
-        secrets: SecretStore,
+        keychain: Keychain,
         google: GoogleOAuthClient | None,
         redirect_uri: str,
         clock: Callable[[], datetime],
     ) -> None:
-        self._secrets = secrets
+        self._keychain = keychain
         self._google = google
         self._redirect_uri = redirect_uri
         self._clock = clock
@@ -70,9 +70,8 @@ class AuthSession:
         self._needs_reauth = False
         self._lock = asyncio.Lock()
 
-    @property
-    def status(self) -> AuthStatus:
-        if self._secrets.get(REFRESH_TOKEN_KEY):
+    async def status(self) -> AuthStatus:
+        if await self._keychain.get(REFRESH_TOKEN_KEY):
             return AuthStatus.SIGNED_IN
         if self._needs_reauth:
             return AuthStatus.NEEDS_REAUTH
@@ -104,7 +103,7 @@ class AuthSession:
             raise SignInError("scope_not_granted")
         if not tokens.refresh_token:
             raise SignInError("no_refresh_token")
-        self._secrets.set(REFRESH_TOKEN_KEY, tokens.refresh_token)
+        await self._keychain.set(REFRESH_TOKEN_KEY, tokens.refresh_token)
         self._remember(tokens)
         self._needs_reauth = False
 
@@ -123,13 +122,13 @@ class AuthSession:
                 and self._clock() < access.expires_at - EXPIRY_MARGIN
             ):
                 return access.value
-            refresh_token = self._secrets.get(REFRESH_TOKEN_KEY)
+            refresh_token = await self._keychain.get(REFRESH_TOKEN_KEY)
             if not refresh_token:
                 raise AuthRequiredError
             try:
                 tokens = await self._require_google().refresh(refresh_token)
             except InvalidGrantError as error:
-                self._forget()
+                await self._forget()
                 self._needs_reauth = True
                 raise AuthRequiredError from error
             self._remember(tokens)
@@ -138,23 +137,23 @@ class AuthSession:
     async def reject_login(self) -> None:
         """Google refused a fresh access token; the user must sign in again."""
         async with self._lock:
-            self._forget()
+            await self._forget()
             self._needs_reauth = True
 
     async def sign_out(self) -> None:
         """Revokes the app's access at Google and clears the keychain."""
         async with self._lock:
-            refresh_token = self._secrets.get(REFRESH_TOKEN_KEY)
+            refresh_token = await self._keychain.get(REFRESH_TOKEN_KEY)
             if refresh_token and self._google is not None:
                 try:
                     await self._google.revoke(refresh_token)
                 except OAuthError as error:
                     logger.warning("Google token revocation failed: %s", error.code)
-            self._forget()
+            await self._forget()
             self._needs_reauth = False
 
-    def _forget(self) -> None:
-        self._secrets.delete(REFRESH_TOKEN_KEY)
+    async def _forget(self) -> None:
+        await self._keychain.delete(REFRESH_TOKEN_KEY)
         self._access = None
 
     def _remember(self, tokens: TokenResponse) -> None:

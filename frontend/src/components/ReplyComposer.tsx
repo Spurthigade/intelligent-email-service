@@ -7,13 +7,14 @@ type Props = {
   suggestedReply: string;
   recipients: Recipients;
   replyAllRecipients: Recipients;
+  onAuthExpired: () => void;
 };
 
 const describe = ({ to, cc }: Recipients) =>
   `To: ${to.join(", ")}` + (cc.length > 0 ? ` · Cc: ${cc.join(", ")}` : "");
 
-export function ReplyComposer({ conversationId, suggestedReply, recipients, replyAllRecipients }: Props) {
-  const reply = useReply(conversationId, suggestedReply);
+export function ReplyComposer({ conversationId, suggestedReply, recipients, replyAllRecipients, onAuthExpired }: Props) {
+  const reply = useReply(conversationId, suggestedReply, onAuthExpired);
   const [instruction, setInstruction] = useState("");
   const [replyAll, setReplyAll] = useState(false);
   const sent = reply.status === "sent";

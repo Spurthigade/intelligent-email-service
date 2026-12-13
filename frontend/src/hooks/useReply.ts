@@ -7,7 +7,7 @@ export type ReplyStatus = "editing" | "revising" | "confirming" | "sending" | "s
 const messageOf = (error: unknown) => (error instanceof ApiError ? error.message : "Couldn't reach the backend.");
 
 /** The draft, the revision chat and sending, all kept only while the drawer is open. */
-export function useReply(conversationId: string, suggestedReply: string) {
+export function useReply(conversationId: string, suggestedReply: string, onAuthExpired: () => void) {
   const [draft, setDraft] = useState(suggestedReply);
   const [history, setHistory] = useState<ChatTurn[]>([]);
   const [status, setStatus] = useState<ReplyStatus>("editing");
@@ -36,6 +36,7 @@ export function useReply(conversationId: string, suggestedReply: string) {
       await sendReply(conversationId, draft, replyAll);
       setStatus("sent");
     } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) onAuthExpired();
       setError(messageOf(caught));
       setStatus("editing");
     }

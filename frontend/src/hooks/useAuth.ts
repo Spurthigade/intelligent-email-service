@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchAuthStatus, signOut, type AuthStatus } from "../api/auth";
 
-type AuthState = { status: "loading" } | { status: "error" } | { status: AuthStatus };
+export type AuthState = { status: "loading" } | { status: "error" } | { status: AuthStatus };
 
 export function useAuth() {
   const [state, setState] = useState<AuthState>({ status: "loading" });
@@ -17,6 +17,15 @@ export function useAuth() {
     };
   }, []);
 
+  /** Re-checks the status, e.g. after Google may have rejected the saved login. */
+  const refresh = useCallback(async () => {
+    try {
+      setState({ status: await fetchAuthStatus() });
+    } catch {
+      setState({ status: "error" });
+    }
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       setState({ status: await signOut() });
@@ -25,7 +34,7 @@ export function useAuth() {
     }
   }, []);
 
-  return { state, logout };
+  return { state, logout, refresh };
 }
 
 /** Reads and clears the `auth_error` the backend adds after a failed sign-in. */

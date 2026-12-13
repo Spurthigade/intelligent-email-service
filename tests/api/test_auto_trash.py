@@ -150,7 +150,7 @@ def test_failed_classification_is_not_auto_trashed_even_if_other_is_auto_trash(
     assert conversation_ids(client, "other") == {"c1"}
 
 
-def test_conversation_is_kept_when_its_digest_entry_cannot_be_written(
+def test_conversation_is_trashed_with_a_fallback_entry_when_summary_fails(
     client, mailbox, llm
 ):
     auto_trash(client, "promotions")
@@ -161,10 +161,37 @@ def test_conversation_is_kept_when_its_digest_entry_cannot_be_written(
     client.post("/sync")
     job = wait_for_sync(client)
 
-    assert (job["status"], job["classified"], job["trashed"]) == ("succeeded", 1, 0)
-    assert not mailbox.is_trashed("c1")
-    assert conversation_ids(client, "promotions") == {"c1"}
-    assert client.get("/digests").json() == []
+    assert (job["status"], job["classified"], job["trashed"]) == ("succeeded", 1, 1)
+    assert mailbox.is_trashed("c1")
+    assert conversation_ids(client, "promotions") == set()
+    [digest] = client.get("/digests").json()
+    [entry] = client.get(f"/digests/{digest['id']}").json()["entries"]
+    assert (entry["sender"], entry["subject"]) == ("shop@example.com", "Sale")
+    assert datetime.fromisoformat(entry["received_at"]) == NOW - timedelta(1)
+    assert entry["summary"] == "Summary unavailable."
+
+
+def test_reply_to_trashed_conversation_is_trashed_even_when_summary_fails(
+    client, mailbox, llm, clock
+):
+    auto_trash(client, "promotions")
+    classify_as(llm, "promotions", "low")
+    summarize_as(llm, "A sale.")
+    mailbox.add_email("c1", "shop@example.com", "Sale", "50% off", NOW - timedelta(1))
+    client.post("/sync")
+    wait_for_sync(client)
+
+    llm.script(TRASH_DIGEST_PROMPT_KEY, "not json")
+    clock.now = NOW + timedelta(hours=2)
+    mailbox.add_email("c1", "shop@example.com", "Re: Sale", "Extended", NOW)
+    client.post("/sync")
+    job = wait_for_sync(client)
+
+    assert (job["status"], job["trashed"]) == ("succeeded", 1)
+    assert mailbox.is_trashed("c1")
+    newest, _ = client.get("/digests").json()
+    [entry] = client.get(f"/digests/{newest['id']}").json()["entries"]
+    assert (entry["subject"], entry["summary"]) == ("Re: Sale", "Summary unavailable.")
 
 
 def test_digest_summaries_come_from_the_body_but_bodies_are_not_stored(

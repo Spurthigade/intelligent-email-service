@@ -1,12 +1,6 @@
-import { useEffect, useState, type FormEvent } from "react";
-import {
-  PROVIDERS,
-  fetchModelSettings,
-  saveApiKey,
-  saveModel,
-  type ModelSettings,
-  type Provider,
-} from "../api/settings";
+import { useState, type FormEvent } from "react";
+import { PROVIDERS, type ModelSettings, type Provider } from "../api/settings";
+import { useModelSettings } from "../hooks/useModelSettings";
 
 const PROVIDER_LABELS: Record<Provider, string> = {
   ollama: "Ollama (local, free)",
@@ -23,47 +17,7 @@ const SUGGESTED_MODELS: Record<Provider, string[]> = {
 type SaveState = { status: "idle" | "saving" | "saved" } | { status: "error"; message: string };
 
 export function SettingsPage() {
-  const [saved, setSaved] = useState<ModelSettings | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [provider, setProvider] = useState<Provider>("ollama");
-  const [model, setModel] = useState("");
-  const [apiKey, setApiKey] = useState("");
-  const [save, setSave] = useState<SaveState>({ status: "idle" });
-
-  useEffect(() => {
-    fetchModelSettings().then(
-      (settings) => {
-        setSaved(settings);
-        setProvider(settings.provider);
-        setModel(settings.model);
-      },
-      () => setLoadFailed(true),
-    );
-  }, []);
-
-  function changeProvider(value: string) {
-    const next = PROVIDERS.find((p) => p === value);
-    if (!next) return;
-    setProvider(next);
-    setModel(next === saved?.provider ? saved.model : SUGGESTED_MODELS[next][0]);
-    setApiKey("");
-    setSave({ status: "idle" });
-  }
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setSave({ status: "saving" });
-    try {
-      if (provider !== "ollama" && apiKey.trim()) {
-        await saveApiKey(provider, apiKey.trim());
-      }
-      setSaved(await saveModel(provider, model.trim()));
-      setApiKey("");
-      setSave({ status: "saved" });
-    } catch (error) {
-      setSave({ status: "error", message: error instanceof Error ? error.message : "Couldn't save" });
-    }
-  }
+  const { saved, loadFailed, save } = useModelSettings();
 
   return (
     <section>
@@ -73,57 +27,92 @@ export function SettingsPage() {
           Couldn't load model settings. Is the backend running?
         </p>
       )}
-      {saved && (
-        <form className="settings" onSubmit={submit}>
-          <label>
-            Provider
-            <select value={provider} onChange={(e) => changeProvider(e.target.value)}>
-              {PROVIDERS.map((p) => (
-                <option key={p} value={p}>
-                  {PROVIDER_LABELS[p]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Model
-            <input list="model-suggestions" value={model} onChange={(e) => setModel(e.target.value)} required />
-            <datalist id="model-suggestions">
-              {SUGGESTED_MODELS[provider].map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
-          </label>
-          {provider !== "ollama" && (
-            <label>
-              API key
-              <input
-                type="password"
-                autoComplete="off"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder={saved.apiKeys[provider] ? "Saved in OS keychain. Type to replace." : "Saved to OS keychain"}
-              />
-            </label>
-          )}
-          <div>
-            <button type="submit" className="primary" disabled={save.status === "saving"}>
-              Save
-            </button>
-          </div>
-          {save.status === "saved" && (
-            <p role="status" className="muted small">
-              Saved. New calls use {saved.model}.
-            </p>
-          )}
-          {save.status === "error" && (
-            <p role="alert" className="error">
-              {save.message}
-            </p>
-          )}
-          <p className="muted small">Switching models never reclassifies existing Conversations.</p>
-        </form>
-      )}
+      {saved && <ModelForm saved={saved} save={save} />}
     </section>
+  );
+}
+
+type FormProps = {
+  saved: ModelSettings;
+  save: (provider: Provider, model: string, apiKey: string) => Promise<void>;
+};
+
+function ModelForm({ saved, save }: FormProps) {
+  const [provider, setProvider] = useState<Provider>(saved.provider);
+  const [model, setModel] = useState(saved.model);
+  const [apiKey, setApiKey] = useState("");
+  const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
+
+  function changeProvider(value: string) {
+    const next = PROVIDERS.find((p) => p === value);
+    if (!next) return;
+    setProvider(next);
+    setModel(next === saved.provider ? saved.model : SUGGESTED_MODELS[next][0]);
+    setApiKey("");
+    setSaveState({ status: "idle" });
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setSaveState({ status: "saving" });
+    try {
+      await save(provider, model.trim(), apiKey.trim());
+      setApiKey("");
+      setSaveState({ status: "saved" });
+    } catch (error) {
+      setSaveState({ status: "error", message: error instanceof Error ? error.message : "Couldn't save" });
+    }
+  }
+
+  return (
+    <form className="settings" onSubmit={submit}>
+      <label>
+        Provider
+        <select value={provider} onChange={(e) => changeProvider(e.target.value)}>
+          {PROVIDERS.map((p) => (
+            <option key={p} value={p}>
+              {PROVIDER_LABELS[p]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Model
+        <input list="model-suggestions" value={model} onChange={(e) => setModel(e.target.value)} required />
+        <datalist id="model-suggestions">
+          {SUGGESTED_MODELS[provider].map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
+      </label>
+      {provider !== "ollama" && (
+        <label>
+          API key
+          <input
+            type="password"
+            autoComplete="off"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder={saved.apiKeys[provider] ? "Saved in OS keychain. Type to replace." : "Saved to OS keychain"}
+          />
+        </label>
+      )}
+      <div>
+        <button type="submit" className="primary" disabled={saveState.status === "saving"}>
+          Save
+        </button>
+      </div>
+      {saveState.status === "saved" && (
+        <p role="status" className="muted small">
+          Saved. New calls use {saved.model}.
+        </p>
+      )}
+      {saveState.status === "error" && (
+        <p role="alert" className="error">
+          {saveState.message}
+        </p>
+      )}
+      <p className="muted small">Switching models never reclassifies existing Conversations.</p>
+    </form>
   );
 }

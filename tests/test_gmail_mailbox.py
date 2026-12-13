@@ -357,7 +357,7 @@ async def test_a_rejected_saved_login_needs_reauth(mailbox, gmail, google, auth)
     with pytest.raises(MailboxAuthError, match="sign in again"):
         await mailbox.trash_conversation("t1")
 
-    assert auth.status == AuthStatus.NEEDS_REAUTH
+    assert await auth.status() == AuthStatus.NEEDS_REAUTH
 
 
 @pytest.mark.parametrize(
@@ -375,7 +375,7 @@ async def test_gmail_refusing_a_fresh_login_needs_reauth(
     with pytest.raises(MailboxAuthError, match="sign in again"):
         await mailbox.trash_conversation("t1")
 
-    assert auth.status == AuthStatus.NEEDS_REAUTH
+    assert await auth.status() == AuthStatus.NEEDS_REAUTH
 
 
 async def test_signed_out_is_an_auth_error(make_mailbox, gmail):

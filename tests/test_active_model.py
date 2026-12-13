@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from intelligent_email_service.config import Settings
-from intelligent_email_service.keychain import InMemoryKeyStore
+from intelligent_email_service.keychain import InMemoryKeychain
 from intelligent_email_service.llm.active import ActiveModelClient, ProviderHttpClients
 from intelligent_email_service.llm.exceptions import LLMAuthenticationError
 from intelligent_email_service.models.llm import ChatMessage
@@ -62,11 +62,10 @@ def http(requests) -> ProviderHttpClients:
 
 
 @pytest.fixture
-def keys() -> InMemoryKeyStore:
-    store = InMemoryKeyStore()
-    store.set_api_key("anthropic", "sk-ant")
-    store.set_api_key("openai", "sk-oai")
-    return store
+def keys() -> InMemoryKeychain:
+    return InMemoryKeychain(
+        {"anthropic-api-key": "sk-ant", "openai-api-key": "sk-oai"}
+    )
 
 
 @pytest.mark.parametrize(
@@ -117,7 +116,7 @@ async def test_switching_the_active_model_applies_to_the_next_call(
 async def test_missing_api_key_is_an_authentication_error(http, requests):
     active = ModelSettings(provider="anthropic", model="claude-haiku-5-5")
     client = ActiveModelClient(
-        lambda: active, InMemoryKeyStore(), http, Settings(_env_file=None)
+        lambda: active, InMemoryKeychain(), http, Settings(_env_file=None)
     )
 
     with pytest.raises(LLMAuthenticationError):

@@ -6,16 +6,20 @@ from sqlite3 import Connection
 from intelligent_email_service.llm.base import LLMClient
 from intelligent_email_service.llm.exceptions import LLMStructuredOutputError
 from intelligent_email_service.llm.structured import StructuredLLMClient
-from intelligent_email_service.mailbox.base import Mailbox
+from intelligent_email_service.mailbox.base import ConversationNotFoundError, Mailbox
 from intelligent_email_service.models.classification import (
     OTHER_TOPIC,
     Classification,
     Priority,
     Topic,
 )
+from intelligent_email_service.models.digest import DigestEntry
 from intelligent_email_service.models.email import Email
 from intelligent_email_service.services.classification import ClassificationService
-from intelligent_email_service.services.trash_digest import TrashDigestWriter
+from intelligent_email_service.services.trash_digest import (
+    TrashDigestWriter,
+    fallback_entry,
+)
 from intelligent_email_service.store import conversations, digests, sync_jobs
 from intelligent_email_service.store.sync_jobs import SyncJob
 from intelligent_email_service.store.topics import load_topics
@@ -107,7 +111,10 @@ class SyncJobs:
         self, job: SyncJob, conversation_id: str, topics: list[Topic]
     ) -> None:
         assert job.window_start is not None
-        conversation = await self._mailbox.get_conversation(conversation_id)
+        try:
+            conversation = await self._mailbox.get_conversation(conversation_id)
+        except ConversationNotFoundError:
+            return
         job.fetched += sum(
             email.received_at >= job.window_start for email in conversation.emails
         )
@@ -136,8 +143,9 @@ class SyncJobs:
             not failed
             and auto_trash.get(result.topic, False)
             and result.priority != Priority.HIGH
-            and await self._auto_trash(job, conversation_id, conversation.emails)
         )
+        if trashed:
+            await self._auto_trash(job, conversation_id, conversation.emails)
         conversations.insert_classified(
             self._db,
             conversation,
@@ -154,19 +162,21 @@ class SyncJobs:
 
     async def _auto_trash(
         self, job: SyncJob, conversation_id: str, emails: list[Email]
-    ) -> bool:
-        """Write Digest entries for `emails`, then trash the whole Conversation.
+    ) -> None:
+        """Trash the whole Conversation and add a Digest entry per email in `emails`.
 
-        Returns False, leaving the Mailbox untouched, if an entry can't be written.
+        An email whose summary can't be produced gets a fallback entry.
         """
-        try:
-            entries = [await self._digest_writer.entry_for(e) for e in emails]
-        except LLMStructuredOutputError:
-            return False
+        entries = [await self._entry_for(email) for email in emails]
         await self._mailbox.trash_conversation(conversation_id)
         digests.add_entries(self._db, job.id, entries, created_at=self._clock())
         job.trashed += len(entries)
-        return True
+
+    async def _entry_for(self, email: Email) -> DigestEntry:
+        try:
+            return await self._digest_writer.entry_for(email)
+        except LLMStructuredOutputError:
+            return fallback_entry(email)
 
 
 def _first_cause(error: BaseException) -> BaseException:

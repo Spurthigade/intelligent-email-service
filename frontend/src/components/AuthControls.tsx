@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { LOGIN_URL } from "../api/auth";
-import { useAuth, useSignInError } from "../hooks/useAuth";
+import { useSignInError, type AuthState } from "../hooks/useAuth";
 
-export function AuthControls({ children }: { children?: ReactNode }) {
-  const { state, logout } = useAuth();
+type Props = { state: AuthState; onLogout: () => void; children?: ReactNode };
+
+export function AuthControls({ state, onLogout, children }: Props) {
   const signInError = useSignInError();
 
   return (
@@ -27,7 +28,7 @@ export function AuthControls({ children }: { children?: ReactNode }) {
       {state.status === "signed_in" && (
         <>
           {children}
-          <button type="button" onClick={() => void logout()}>
+          <button type="button" onClick={onLogout}>
             Sign out
           </button>
         </>

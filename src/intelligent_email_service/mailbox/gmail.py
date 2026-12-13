@@ -38,6 +38,13 @@ AUTH_REASONS = {"authError", "insufficientPermissions"}
 RATE_LIMIT_REASONS = {"rateLimitExceeded", "userRateLimitExceeded"}
 BACKOFF_SECONDS = (1, 2, 4)
 QUOTA_UNITS_PER_MINUTE = 5000
+MESSAGES_LIST_UNITS = 5
+MESSAGES_SEND_UNITS = 100
+THREADS_GET_UNITS = 40
+THREADS_GET_FULL_UNITS = 120
+THREADS_TRASH_UNITS = 20
+THREADS_MODIFY_UNITS = 10
+GET_PROFILE_UNITS = 1
 
 
 class GmailMailbox:
@@ -66,7 +73,9 @@ class GmailMailbox:
         }
         ids: dict[str, None] = {}
         while True:
-            page = await self._request("GET", "/messages", 5, params=params)
+            page = await self._request(
+                "GET", "/messages", MESSAGES_LIST_UNITS, params=params
+            )
             for message in page.get("messages", []):
                 ids[message["threadId"]] = None
             if "nextPageToken" not in page:
@@ -74,38 +83,26 @@ class GmailMailbox:
             params = {**params, "pageToken": page["nextPageToken"]}
 
     async def get_conversation(self, conversation_id: str) -> Conversation:
-        thread = await self._request(
-            "GET", f"/threads/{conversation_id}", 120, params={"format": "full"}
+        messages = await self._thread_messages(
+            conversation_id, THREADS_GET_FULL_UNITS, {"format": "full"}
         )
-        emails = [
-            _to_email(message, conversation_id)
-            for message in thread.get("messages", [])
-            if "DRAFT" not in message.get("labelIds", [])
-        ]
-        if not emails:
-            raise ConversationNotFoundError(conversation_id)
+        emails = [_to_email(message, conversation_id) for message in messages]
         emails.sort(key=lambda email: email.received_at)
         return Conversation(id=conversation_id, emails=emails)
 
     async def trash_conversation(self, conversation_id: str) -> None:
-        await self._request("POST", f"/threads/{conversation_id}/trash", 20)
+        await self._request(
+            "POST", f"/threads/{conversation_id}/trash", THREADS_TRASH_UNITS
+        )
 
     async def send_reply(
         self, conversation_id: str, body: str, *, reply_all: bool
     ) -> None:
-        thread = await self._request(
-            "GET",
-            f"/threads/{conversation_id}",
-            40,
-            params={"format": "metadata", "metadataHeaders": REPLY_HEADERS},
+        messages = await self._thread_messages(
+            conversation_id,
+            THREADS_GET_UNITS,
+            {"format": "metadata", "metadataHeaders": REPLY_HEADERS},
         )
-        messages = [
-            m
-            for m in thread.get("messages", [])
-            if "DRAFT" not in m.get("labelIds", [])
-        ]
-        if not messages:
-            raise ConversationNotFoundError(conversation_id)
         latest = max(messages, key=lambda m: int(m["internalDate"]))
         recipients = reply_recipients(
             _with_named_recipients(latest, conversation_id),
@@ -115,21 +112,39 @@ class GmailMailbox:
         reply = _build_reply(_headers(latest), body, recipients)
         raw = base64.urlsafe_b64encode(reply.as_bytes()).decode()
         payload = {"raw": raw, "threadId": conversation_id}
-        await self._request("POST", "/messages/send", 100, json=payload)
+        await self._request(
+            "POST", "/messages/send", MESSAGES_SEND_UNITS, json=payload
+        )
 
     async def mark_read(self, conversation_id: str) -> None:
         await self._request(
             "POST",
             f"/threads/{conversation_id}/modify",
-            10,
+            THREADS_MODIFY_UNITS,
             json={"removeLabelIds": ["UNREAD"]},
         )
 
     async def own_address(self) -> str:
         if self._address is None:
-            profile = await self._request("GET", "/profile", 1)
+            profile = await self._request("GET", "/profile", GET_PROFILE_UNITS)
             self._address = profile["emailAddress"].lower()
         return self._address
+
+    async def _thread_messages(
+        self, conversation_id: str, quota_units: int, params: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        """The thread's messages without drafts; raises if none are left."""
+        thread = await self._request(
+            "GET", f"/threads/{conversation_id}", quota_units, params=params
+        )
+        messages = [
+            message
+            for message in thread.get("messages", [])
+            if "DRAFT" not in message.get("labelIds", [])
+        ]
+        if not messages:
+            raise ConversationNotFoundError(conversation_id)
+        return messages
 
     async def _request(
         self, method: str, path: str, quota_units: int, **kwargs: Any

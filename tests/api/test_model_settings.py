@@ -34,7 +34,7 @@ def test_active_model_is_kept_across_restarts(tmp_path, deps):
 
 
 def test_api_key_is_saved_to_the_keychain_and_never_returned_or_stored(
-    client, keys, deps
+    client, keychain, deps
 ):
     response = client.put(
         "/settings/api-keys/anthropic", json={"api_key": "sk-ant-secret"}
@@ -42,7 +42,7 @@ def test_api_key_is_saved_to_the_keychain_and_never_returned_or_stored(
 
     assert response.status_code == 204
     assert response.content == b""
-    assert keys.get_api_key("anthropic") == "sk-ant-secret"
+    assert keychain.entries == {"anthropic-api-key": "sk-ant-secret"}
     settings = client.get("/settings/model")
     assert settings.json()["api_keys"] == {"anthropic": True, "openai": False}
     assert "sk-ant-secret" not in settings.text

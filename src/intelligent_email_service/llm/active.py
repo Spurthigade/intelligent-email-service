@@ -5,7 +5,7 @@ from typing import Any
 import httpx
 
 from intelligent_email_service.config import Settings
-from intelligent_email_service.keychain import KeyStore
+from intelligent_email_service.keychain import Keychain, api_key_entry
 from intelligent_email_service.llm.anthropic import AnthropicClient
 from intelligent_email_service.llm.base import LLMClient
 from intelligent_email_service.llm.exceptions import LLMAuthenticationError
@@ -28,12 +28,12 @@ class ActiveModelClient:
     def __init__(
         self,
         active_model: Callable[[], ModelSettings],
-        keys: KeyStore,
+        keychain: Keychain,
         http: ProviderHttpClients,
         settings: Settings,
     ) -> None:
         self.active_model = active_model
-        self.keys = keys
+        self.keychain = keychain
         self.http = http
         self.settings = settings
 
@@ -44,32 +44,33 @@ class ActiveModelClient:
         temperature: float = 0.2,
         response_schema: dict[str, Any] | None = None,
     ) -> LLMResponse:
-        return await self._client(self.active_model()).chat(
+        client = await self._client(self.active_model())
+        return await client.chat(
             messages, temperature=temperature, response_schema=response_schema
         )
 
-    def _client(self, active: ModelSettings) -> LLMClient:
+    async def _client(self, active: ModelSettings) -> LLMClient:
         max_tokens = self.settings.llm_cloud_max_output_tokens
         match active.provider:
             case "ollama":
                 return OllamaClient(self.settings, self.http.ollama, active.model)
             case "anthropic":
                 return AnthropicClient(
-                    self._api_key("anthropic"),
+                    await self._api_key("anthropic"),
                     active.model,
                     self.http.anthropic,
                     max_output_tokens=max_tokens,
                 )
             case "openai":
                 return OpenAIClient(
-                    self._api_key("openai"),
+                    await self._api_key("openai"),
                     active.model,
                     self.http.openai,
                     max_output_tokens=max_tokens,
                 )
 
-    def _api_key(self, provider: KeyedProvider) -> str:
-        api_key = self.keys.get_api_key(provider)
+    async def _api_key(self, provider: KeyedProvider) -> str:
+        api_key = await self.keychain.get(api_key_entry(provider))
         if api_key is None:
             raise LLMAuthenticationError(f"No API key saved for {provider}")
         return api_key

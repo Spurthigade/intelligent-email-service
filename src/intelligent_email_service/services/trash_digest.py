@@ -8,9 +8,10 @@ from intelligent_email_service.prompts.trash_digest import (
     build_trash_digest_messages,
 )
 
-__all__ = ["TRASH_DIGEST_PROMPT_KEY", "TrashDigestWriter"]
+__all__ = ["TRASH_DIGEST_PROMPT_KEY", "TrashDigestWriter", "fallback_entry"]
 
 MAX_SUMMARY_LENGTH = 400
+FALLBACK_SUMMARY = "Summary unavailable."
 
 
 class _Summary(BaseModel):
@@ -35,3 +36,13 @@ class TrashDigestWriter:
             received_at=email.received_at,
             summary=result.data.summary,
         )
+
+
+def fallback_entry(email: Email) -> DigestEntry:
+    """The entry recorded when no summary can be produced for `email`."""
+    return DigestEntry(
+        sender=email.sender,
+        subject=email.subject,
+        received_at=email.received_at,
+        summary=FALLBACK_SUMMARY,
+    )
