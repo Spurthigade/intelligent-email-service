@@ -27,7 +27,8 @@ function email(id: string, sender: string, body: string, receivedAt: string) {
 const opened = {
   id: "c1",
   subject: "Meeting",
-  reply_to: "ann@example.com",
+  recipients: { to: ["ann@example.com"], cc: [] },
+  reply_all_recipients: { to: ["ann@example.com", "bob@example.com"], cc: ["cat@example.com"] },
   emails: [
     email("e1", "ann@example.com", "Can we meet Friday?", "2026-12-07T10:00:00Z"),
     email("e2", "ann@example.com", "3pm works.", "2026-12-09T10:00:00Z"),
@@ -77,7 +78,8 @@ describe("Conversation drawer", () => {
     expect(within(drawer).getByRole("heading", { name: "Meeting" })).toBeInTheDocument();
     expect(within(drawer).getByText("Can we meet Friday?")).toBeInTheDocument();
     expect(within(drawer).getByText("3pm works.")).toBeInTheDocument();
-    expect(within(drawer).getByLabelText("Suggested reply to ann@example.com")).toHaveValue("Friday at 3pm is great.");
+    expect(within(drawer).getByLabelText("Reply")).toHaveValue("Friday at 3pm is great.");
+    expect(within(drawer).getByText("To: ann@example.com")).toBeInTheDocument();
   });
 
   it("marks the row read and keeps it highlighted while the drawer is open", async () => {
@@ -107,7 +109,7 @@ describe("Conversation drawer", () => {
     expect(drawer.querySelector("b, img")).toBeNull();
   });
 
-  it("shows the Emails with a clear error when the model is unreachable", async () => {
+  it("shows the Emails with a clear error and an empty reply when the model is unreachable", async () => {
     renderApp({
       "GET /conversations/c1": {
         ...opened,
@@ -120,7 +122,7 @@ describe("Conversation drawer", () => {
 
     expect(await within(drawer).findByRole("alert")).toHaveTextContent("Ollama is down");
     expect(within(drawer).getByText("Can we meet Friday?")).toBeInTheDocument();
-    expect(within(drawer).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(drawer).getByLabelText("Reply")).toHaveValue("");
   });
 
   it("shows a clear error when the Mailbox is unreachable and leaves the row unread", async () => {
@@ -133,5 +135,145 @@ describe("Conversation drawer", () => {
     expect(await within(drawer).findByRole("alert")).toHaveTextContent("Couldn't reach Gmail");
     expect(within(drawer).queryByText("Summarizing…")).not.toBeInTheDocument();
     expect(screen.getByRole("row", { name: /Meeting/ })).not.toHaveClass("read");
+  });
+});
+
+const DRAFTS = "POST /conversations/c1/drafts";
+const REPLIES = "POST /conversations/c1/replies";
+
+async function openLoaded(routes: Record<string, unknown> = {}) {
+  const api = renderApp(Object.assign(routes, { "GET /conversations/c1": opened }));
+  const drawer = await openRow();
+  await within(drawer).findByText("Ann proposes Friday at 3pm.");
+  return { api, drawer };
+}
+
+async function instruct(drawer: HTMLElement, instruction: string) {
+  await userEvent.type(within(drawer).getByLabelText("Revise the reply"), instruction);
+  await userEvent.click(within(drawer).getByRole("button", { name: "Revise" }));
+}
+
+describe("Revising and sending a reply", () => {
+  it("revises the draft with each instruction, sending the chat so far", async () => {
+    const routes: Record<string, unknown> = { [DRAFTS]: { draft: "3pm works!" } };
+    const { api, drawer } = await openLoaded(routes);
+
+    await instruct(drawer, "Shorter");
+    expect(await within(drawer).findByDisplayValue("3pm works!")).toBeInTheDocument();
+    routes[DRAFTS] = { draft: "3pm works! Bringing the agenda." };
+    await instruct(drawer, "Mention the agenda");
+
+    expect(await within(drawer).findByDisplayValue("3pm works! Bringing the agenda.")).toBeInTheDocument();
+    const bodies = api.calls.filter((c) => `${c.method} ${c.path}` === DRAFTS).map((c) => c.body);
+    expect(bodies).toEqual([
+      { history: [], draft: "Friday at 3pm is great.", instruction: "Shorter" },
+      {
+        history: [
+          { role: "user", content: "Shorter" },
+          { role: "assistant", content: "3pm works!" },
+        ],
+        draft: "3pm works!",
+        instruction: "Mention the agenda",
+      },
+    ]);
+    expect(within(drawer).getByText("Shorter")).toBeInTheDocument();
+    expect(within(drawer).getByLabelText("Revise the reply")).toHaveValue("");
+  });
+
+  it("revises the draft as I edited it by hand", async () => {
+    const { api, drawer } = await openLoaded({ [DRAFTS]: { draft: "Revised." } });
+    const reply = within(drawer).getByLabelText("Reply");
+
+    await userEvent.clear(reply);
+    await userEvent.type(reply, "My own words.");
+    await instruct(drawer, "Polish it");
+
+    expect(api.calls.find((c) => c.path === "/conversations/c1/drafts")?.body).toMatchObject({
+      draft: "My own words.",
+    });
+  });
+
+  it("keeps the draft and shows the error when a revision fails", async () => {
+    const { drawer } = await openLoaded({
+      [DRAFTS]: { status: 502, body: { detail: "Couldn't revise the reply: Ollama is down" } },
+    });
+
+    await instruct(drawer, "Shorter");
+
+    expect(await within(drawer).findByRole("alert")).toHaveTextContent("Ollama is down");
+    expect(within(drawer).getByLabelText("Reply")).toHaveValue("Friday at 3pm is great.");
+  });
+
+  it("sends to the sender after one confirmation", async () => {
+    const { api, drawer } = await openLoaded({ [REPLIES]: { status: 204, body: null } });
+
+    await userEvent.click(within(drawer).getByRole("button", { name: "Send" }));
+    expect(api.calls.some((c) => c.path === "/conversations/c1/replies")).toBe(false);
+    await userEvent.click(within(drawer).getByRole("button", { name: "Confirm send" }));
+
+    expect(await within(drawer).findByText("Reply sent.")).toBeInTheDocument();
+    expect(api.calls.filter((c) => c.path === "/conversations/c1/replies").map((c) => c.body)).toEqual([
+      { body: "Friday at 3pm is great.", reply_all: false },
+    ]);
+    expect(within(drawer).queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
+  });
+
+  it("can reply to everyone, showing who will receive it", async () => {
+    const { api, drawer } = await openLoaded({ [REPLIES]: { status: 204, body: null } });
+
+    await userEvent.click(within(drawer).getByLabelText("Reply all"));
+
+    expect(within(drawer).getByText("To: ann@example.com, bob@example.com · Cc: cat@example.com")).toBeInTheDocument();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Send" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Confirm send" }));
+    await within(drawer).findByText("Reply sent.");
+    expect(api.calls.find((c) => c.path === "/conversations/c1/replies")?.body).toEqual({
+      body: "Friday at 3pm is great.",
+      reply_all: true,
+    });
+  });
+
+  it("does not send when the confirmation is cancelled", async () => {
+    const { api, drawer } = await openLoaded();
+
+    await userEvent.click(within(drawer).getByRole("button", { name: "Send" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Cancel" }));
+
+    expect(within(drawer).getByRole("button", { name: "Send" })).toBeInTheDocument();
+    expect(api.calls.some((c) => c.path === "/conversations/c1/replies")).toBe(false);
+  });
+
+  it("can't send a blank reply", async () => {
+    const { drawer } = await openLoaded();
+
+    await userEvent.clear(within(drawer).getByLabelText("Reply"));
+
+    expect(within(drawer).getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
+  it("shows the error and keeps the draft when sending fails", async () => {
+    const { drawer } = await openLoaded({
+      [REPLIES]: { status: 502, body: { detail: "Couldn't send the reply: Couldn't reach Gmail" } },
+    });
+
+    await userEvent.click(within(drawer).getByRole("button", { name: "Send" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Confirm send" }));
+
+    expect(await within(drawer).findByRole("alert")).toHaveTextContent("Couldn't reach Gmail");
+    expect(within(drawer).getByLabelText("Reply")).toHaveValue("Friday at 3pm is great.");
+    expect(within(drawer).getByRole("button", { name: "Send" })).toBeInTheDocument();
+  });
+
+  it("discards the chat when the drawer closes", async () => {
+    const { drawer } = await openLoaded({ [DRAFTS]: { draft: "3pm works!" } });
+    await instruct(drawer, "Shorter");
+    await within(drawer).findByDisplayValue("3pm works!");
+
+    await userEvent.click(within(drawer).getByRole("button", { name: /Close/ }));
+    const reopened = await openRow();
+
+    await within(reopened).findByText("Ann proposes Friday at 3pm.");
+    expect(within(reopened).queryByText("Shorter")).not.toBeInTheDocument();
+    expect(within(reopened).getByLabelText("Reply")).toHaveValue("Friday at 3pm is great.");
   });
 });

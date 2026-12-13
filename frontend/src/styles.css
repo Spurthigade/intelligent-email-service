@@ -36,6 +36,9 @@ hr { border: 0; border-top: 1px solid #eaeef2; margin: 12px 0; }
 .email summary { cursor: pointer; }
 .email-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
 .reply { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
+.composer { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.composer .reply, .composer form { align-self: stretch; } .composer form input { flex: 1; }
+.chat { margin: 0; padding-left: 18px; color: #656d76; }
 .b-table tr.read { opacity: .7; } .b-table tr.read strong { font-weight: 500; }
 .sortable { border: 0; background: none; padding: 0; color: inherit; font-weight: inherit; } .sortable.on { color: #1f2328; }
 

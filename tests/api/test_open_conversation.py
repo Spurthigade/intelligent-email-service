@@ -59,7 +59,7 @@ def test_opening_returns_live_emails_summary_and_suggested_reply(client, mailbox
         "3pm works.",
     ]
     assert body["emails"][0]["sender"] == "ann@example.com"
-    assert body["reply_to"] == "ann@example.com"
+    assert body["recipients"] == {"to": ["ann@example.com"], "cc": []}
     assert body["assistant"] == {
         "summary": "Ann proposes meeting Friday at 3pm.",
         "suggested_reply": "Friday at 3pm is great.",
@@ -153,6 +153,12 @@ class BrokenMailbox:
         raise self.error
 
     async def mark_read(self, conversation_id):
+        raise self.error
+
+    async def send_reply(self, conversation_id, body, *, reply_all):
+        raise self.error
+
+    async def own_address(self):
         raise self.error
 
 

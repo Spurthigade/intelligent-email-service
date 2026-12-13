@@ -3,7 +3,11 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from intelligent_email_service.mailbox.base import ConversationNotFoundError
-from intelligent_email_service.models.email import Conversation, Email
+from intelligent_email_service.models.email import (
+    Conversation,
+    Email,
+    reply_recipients,
+)
 
 
 @dataclass
@@ -91,11 +95,8 @@ class FakeMailbox:
         self, conversation_id: str, body: str, *, reply_all: bool
     ) -> None:
         latest = (await self.get_conversation(conversation_id)).latest_email
-        to = [latest.sender]
-        cc: list[str] = []
-        if reply_all:
-            to += [a for a in latest.to if a not in to and a != self.address]
-            cc = [a for a in latest.cc if a != self.address]
+        recipients = reply_recipients(latest, self.address, reply_all=reply_all)
+        to, cc = recipients.to, recipients.cc
         subject = latest.subject
         if not subject.lower().startswith("re:"):
             subject = f"Re: {subject}"
@@ -104,6 +105,9 @@ class FakeMailbox:
             conversation_id, self.address, subject, body, self.clock(), to=to, cc=cc
         )
         self._emails[-1].read = True
+
+    async def own_address(self) -> str:
+        return self.address
 
     def _stored(self, conversation_id: str) -> list[_StoredEmail]:
         stored = [

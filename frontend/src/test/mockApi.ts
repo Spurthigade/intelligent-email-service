@@ -20,7 +20,7 @@ export function mockApi(routes: Record<string, Route | unknown>) {
     const route = routes[key];
     const { status, body: responseBody } =
       isRoute(route) ? route : { status: 200, body: route };
-    return new Response(JSON.stringify(responseBody), { status });
+    return new Response(status === 204 ? null : JSON.stringify(responseBody), { status });
   });
   vi.stubGlobal("fetch", fetchMock);
 
