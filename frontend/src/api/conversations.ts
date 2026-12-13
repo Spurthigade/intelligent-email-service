@@ -67,10 +67,13 @@ export type ConversationEmail = {
 
 export type Assistance = { summary: string; suggestedReply: string };
 
+export type Recipients = { to: string[]; cc: string[] };
+
 export type OpenedConversation = {
   id: string;
   subject: string;
-  replyTo: string;
+  recipients: Recipients;
+  replyAllRecipients: Recipients;
   emails: ConversationEmail[];
   assistant: Assistance | null;
   assistantError: string | null;
@@ -111,12 +114,16 @@ function parseAssistance(data: unknown): Assistance | null {
   return { summary: data.summary, suggestedReply: data.suggested_reply };
 }
 
+function parseRecipients(data: unknown): Recipients {
+  if (!isRecord(data) || !isStringList(data.to) || !isStringList(data.cc)) return invalid("recipients");
+  return { to: data.to, cc: data.cc };
+}
+
 function parseOpenedConversation(data: unknown): OpenedConversation {
   if (
     !isRecord(data) ||
     typeof data.id !== "string" ||
     typeof data.subject !== "string" ||
-    typeof data.reply_to !== "string" ||
     !Array.isArray(data.emails) ||
     !(data.assistant_error === null || typeof data.assistant_error === "string")
   ) {
@@ -125,7 +132,8 @@ function parseOpenedConversation(data: unknown): OpenedConversation {
   return {
     id: data.id,
     subject: data.subject,
-    replyTo: data.reply_to,
+    recipients: parseRecipients(data.recipients),
+    replyAllRecipients: parseRecipients(data.reply_all_recipients),
     emails: data.emails.map(parseEmail),
     assistant: parseAssistance(data.assistant),
     assistantError: data.assistant_error,
@@ -135,4 +143,27 @@ function parseOpenedConversation(data: unknown): OpenedConversation {
 /** Fetches the Conversation live, marks it read, and generates its summary and suggested reply. */
 export function openConversation(id: string): Promise<OpenedConversation> {
   return request("GET", `/conversations/${encodeURIComponent(id)}`, parseOpenedConversation);
+}
+
+export type ChatTurn = { role: "user" | "assistant"; content: string };
+
+/** Asks the model for a new draft; the server keeps nothing, so the client sends the whole chat. */
+export function reviseDraft(
+  id: string,
+  revision: { history: ChatTurn[]; draft: string; instruction: string },
+): Promise<string> {
+  return request(
+    "POST",
+    `/conversations/${encodeURIComponent(id)}/drafts`,
+    (data) => (isRecord(data) && typeof data.draft === "string" ? data.draft : invalid("draft")),
+    revision,
+  );
+}
+
+/** Sends the reply in the Conversation's Gmail thread. */
+export function sendReply(id: string, body: string, replyAll: boolean): Promise<void> {
+  return request("POST", `/conversations/${encodeURIComponent(id)}/replies`, () => undefined, {
+    body,
+    reply_all: replyAll,
+  });
 }

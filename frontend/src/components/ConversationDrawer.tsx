@@ -1,5 +1,6 @@
 import type { OpenedConversation } from "../api/conversations";
 import { useOpenConversation } from "../hooks/useOpenConversation";
+import { ReplyComposer } from "./ReplyComposer";
 
 type Props = { id: string; subject: string; onClose: () => void; onOpened: (id: string) => void };
 
@@ -44,7 +45,7 @@ function Placeholders() {
 }
 
 function Loaded({ conversation }: { conversation: OpenedConversation }) {
-  const { emails, assistant, assistantError, replyTo } = conversation;
+  const { id, emails, assistant, assistantError, recipients, replyAllRecipients } = conversation;
   return (
     <>
       <div className="summary">
@@ -67,12 +68,12 @@ function Loaded({ conversation }: { conversation: OpenedConversation }) {
           <div className="email-body">{email.body}</div>
         </details>
       ))}
-      {assistant && (
-        <label className="reply">
-          <span className="label">Suggested reply to {replyTo}</span>
-          <textarea rows={8} readOnly value={assistant.suggestedReply} />
-        </label>
-      )}
+      <ReplyComposer
+        conversationId={id}
+        suggestedReply={assistant?.suggestedReply ?? ""}
+        recipients={recipients}
+        replyAllRecipients={replyAllRecipients}
+      />
     </>
   );
 }
