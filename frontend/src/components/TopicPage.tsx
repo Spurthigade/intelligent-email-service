@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ConversationSort, ConversationSummary } from "../api/conversations";
+import { isConversationSort, type ConversationSort, type ConversationSummary } from "../api/conversations";
 import type { Topic } from "../api/topics";
 import { useConversations } from "../hooks/useConversations";
 import { AutoTrashToggle } from "./AutoTrashToggle";
@@ -27,7 +27,7 @@ export function TopicPage({ topic, onTopicChanged, onAuthExpired }: Props) {
           <AutoTrashToggle key={topic.name} topic={topic} onChanged={onTopicChanged} />
           <label className="row small">
             Sort
-            <select value={sort} onChange={(e) => setSort(e.target.value as ConversationSort)}>
+            <select value={sort} onChange={(e) => isConversationSort(e.target.value) && setSort(e.target.value)}>
               <option value="priority">Priority (high first)</option>
               <option value="newest">Newest first</option>
               <option value="oldest">Oldest first</option>

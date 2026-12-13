@@ -16,6 +16,11 @@ export type ConversationSummary = {
 };
 
 const PRIORITIES: readonly string[] = ["high", "medium", "low"];
+const SORTS: readonly string[] = ["priority", "newest", "oldest"];
+
+export function isConversationSort(value: unknown): value is ConversationSort {
+  return typeof value === "string" && SORTS.includes(value);
+}
 
 function isPriority(value: unknown): value is Priority {
   return typeof value === "string" && PRIORITIES.includes(value);

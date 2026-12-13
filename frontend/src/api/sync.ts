@@ -16,6 +16,10 @@ export type SyncJob = {
 
 const STATUSES: readonly string[] = ["queued", "running", "succeeded", "failed"];
 
+function isSyncStatus(value: unknown): value is SyncStatus {
+  return typeof value === "string" && STATUSES.includes(value);
+}
+
 export function isActive(job: SyncJob | null): boolean {
   return job?.status === "queued" || job?.status === "running";
 }
@@ -28,8 +32,7 @@ export function parseSyncJob(data: unknown): SyncJob {
   if (
     !isRecord(data) ||
     typeof data.id !== "number" ||
-    typeof data.status !== "string" ||
-    !STATUSES.includes(data.status) ||
+    !isSyncStatus(data.status) ||
     !optionalString(data.started_at) ||
     !optionalString(data.finished_at) ||
     !optionalString(data.error) ||
@@ -42,7 +45,7 @@ export function parseSyncJob(data: unknown): SyncJob {
   }
   return {
     id: data.id,
-    status: data.status as SyncStatus,
+    status: data.status,
     startedAt: data.started_at,
     finishedAt: data.finished_at,
     fetched: data.fetched,
