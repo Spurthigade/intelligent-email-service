@@ -6,7 +6,7 @@ from sqlite3 import Connection
 from intelligent_email_service.llm.base import LLMClient
 from intelligent_email_service.llm.exceptions import LLMStructuredOutputError
 from intelligent_email_service.llm.structured import StructuredLLMClient
-from intelligent_email_service.mailbox.base import Mailbox
+from intelligent_email_service.mailbox.base import ConversationNotFoundError, Mailbox
 from intelligent_email_service.models.classification import (
     OTHER_TOPIC,
     Classification,
@@ -111,7 +111,10 @@ class SyncJobs:
         self, job: SyncJob, conversation_id: str, topics: list[Topic]
     ) -> None:
         assert job.window_start is not None
-        conversation = await self._mailbox.get_conversation(conversation_id)
+        try:
+            conversation = await self._mailbox.get_conversation(conversation_id)
+        except ConversationNotFoundError:
+            return
         job.fetched += sum(
             email.received_at >= job.window_start for email in conversation.emails
         )

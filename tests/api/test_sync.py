@@ -9,7 +9,10 @@ from fastapi.testclient import TestClient
 
 from intelligent_email_service.app import create_app
 from intelligent_email_service.llm.exceptions import LLMConnectionError
-from intelligent_email_service.mailbox.base import MailboxError
+from intelligent_email_service.mailbox.base import (
+    ConversationNotFoundError,
+    MailboxError,
+)
 from intelligent_email_service.services.classification import (
     CLASSIFICATION_PROMPT_KEY,
 )
@@ -307,3 +310,35 @@ def test_unreachable_model_fails_the_job_instead_of_failing_classifications(
     assert job["status"] == "failed"
     assert job["error"] == "Ollama is down"
     assert conversation_ids(client, "other") == set()
+
+
+class VanishingMailbox:
+    """Lists `vanished` but reports it gone when it is fetched."""
+
+    def __init__(self, mailbox, vanished: str) -> None:
+        self.mailbox = mailbox
+        self.vanished = vanished
+
+    async def list_conversation_ids(self, *, since):
+        ids = await self.mailbox.list_conversation_ids(since=since)
+        return sorted([*ids, self.vanished])
+
+    async def get_conversation(self, conversation_id):
+        if conversation_id == self.vanished:
+            raise ConversationNotFoundError(conversation_id)
+        return await self.mailbox.get_conversation(conversation_id)
+
+
+def test_conversation_deleted_during_sync_is_skipped(deps, mailbox, llm):
+    classify_as(llm, "other")
+    mailbox.add_email("c1", "a@example.com", "Hi", "Hi", NOW - timedelta(days=1))
+    vanishing = VanishingMailbox(mailbox, "gone")
+
+    with TestClient(create_app(replace(deps, mailbox=vanishing))) as client:
+        client.post("/sync")
+        job = wait_for_sync(client)
+
+        assert (job["status"], job["fetched"], job["classified"]) == (
+            "succeeded", 1, 1,
+        )
+        assert conversation_ids(client, "other") == {"c1"}
