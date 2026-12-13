@@ -99,16 +99,19 @@ cd frontend && npm run typecheck && npm test
 - [x] Mock email ingestion
 - [x] Local LLM integration
 - [x] Email classification and priority
-- [ ] Structured LLM outputs
-- [ ] Thread summarization
+- [x] Structured LLM outputs
+- [x] Thread summarization
 - [ ] Action-item extraction
-- [ ] Suggested replies
-- [ ] Concurrent processing
+- [x] Suggested replies (chat refinement, send in thread)
+- [x] Concurrent processing
 - [ ] Observability
 - [ ] Model evaluation
-- [ ] REST API and persistence
+- [x] REST API and persistence
 - [x] Google sign-in (OAuth with PKCE, keychain token storage)
-- [ ] Gmail integration
+- [x] Gmail integration
+- [x] Topics, Sync Jobs, Auto-Trash and Trash Digests
+- [x] Web UI
+- [x] Model settings (Ollama, Anthropic, OpenAI)
 
 ## Privacy
 
