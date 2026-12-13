@@ -54,3 +54,85 @@ export function fetchConversations(topic: string, sort: ConversationSort): Promi
     Array.isArray(data) ? data.map(parseConversation) : invalid("Conversation list"),
   );
 }
+
+export type ConversationEmail = {
+  id: string;
+  sender: string;
+  to: string[];
+  cc: string[];
+  subject: string;
+  body: string;
+  receivedAt: string;
+};
+
+export type Assistance = { summary: string; suggestedReply: string };
+
+export type OpenedConversation = {
+  id: string;
+  subject: string;
+  replyTo: string;
+  emails: ConversationEmail[];
+  assistant: Assistance | null;
+  assistantError: string | null;
+};
+
+const isStringList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+function parseEmail(data: unknown): ConversationEmail {
+  if (
+    !isRecord(data) ||
+    typeof data.id !== "string" ||
+    typeof data.sender !== "string" ||
+    !isStringList(data.to) ||
+    !isStringList(data.cc) ||
+    typeof data.subject !== "string" ||
+    typeof data.body !== "string" ||
+    typeof data.received_at !== "string"
+  ) {
+    return invalid("Email");
+  }
+  return {
+    id: data.id,
+    sender: data.sender,
+    to: data.to,
+    cc: data.cc,
+    subject: data.subject,
+    body: data.body,
+    receivedAt: data.received_at,
+  };
+}
+
+function parseAssistance(data: unknown): Assistance | null {
+  if (data === null) return null;
+  if (!isRecord(data) || typeof data.summary !== "string" || typeof data.suggested_reply !== "string") {
+    return invalid("summary");
+  }
+  return { summary: data.summary, suggestedReply: data.suggested_reply };
+}
+
+function parseOpenedConversation(data: unknown): OpenedConversation {
+  if (
+    !isRecord(data) ||
+    typeof data.id !== "string" ||
+    typeof data.subject !== "string" ||
+    typeof data.reply_to !== "string" ||
+    !Array.isArray(data.emails) ||
+    !(data.assistant_error === null || typeof data.assistant_error === "string")
+  ) {
+    return invalid("Conversation");
+  }
+  return {
+    id: data.id,
+    subject: data.subject,
+    replyTo: data.reply_to,
+    emails: data.emails.map(parseEmail),
+    assistant: parseAssistance(data.assistant),
+    assistantError: data.assistant_error,
+  };
+}
+
+/** Fetches the Conversation live, marks it read, and generates its summary and suggested reply. */
+export function openConversation(id: string): Promise<OpenedConversation> {
+  return request("GET", `/conversations/${encodeURIComponent(id)}`, parseOpenedConversation);
+}

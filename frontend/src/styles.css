@@ -26,7 +26,16 @@ hr { border: 0; border-top: 1px solid #eaeef2; margin: 12px 0; }
 .b-table th { text-align: left; font-weight: 500; color: #656d76; font-size: 12px; padding: 6px; border-bottom: 1px solid #d0d7de; }
 .b-table td { padding: 7px 6px; border-bottom: 1px solid #eaeef2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .b-table th:nth-child(1) { width: 80px; } .b-table th:nth-child(2) { width: 22%; } .b-table th:nth-child(4) { width: 130px; }
-.b-table tbody tr:hover { background: #ddf4ff; }
+.b-table tbody tr { cursor: pointer; }
+.b-table tbody tr:hover, .b-table tr.sel { background: #ddf4ff; }
+
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 95vw); background: #fff; border-left: 1px solid #d0d7de; box-shadow: -8px 0 24px rgba(0,0,0,.08); padding: 16px; overflow: auto; z-index: 5; }
+.summary { background: #f6f8fa; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+.summary p { margin: 0; }
+.email { border-bottom: 1px solid #eaeef2; padding: 6px 0; }
+.email summary { cursor: pointer; }
+.email-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
+.reply { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
 .b-table tr.read { opacity: .7; } .b-table tr.read strong { font-weight: 500; }
 .sortable { border: 0; background: none; padding: 0; color: inherit; font-weight: inherit; } .sortable.on { color: #1f2328; }
 

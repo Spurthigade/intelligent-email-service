@@ -73,6 +73,13 @@ def insert_classified(
         )
 
 
+def mark_read(db: sqlite3.Connection, conversation_id: str) -> None:
+    with db:
+        db.execute(
+            "UPDATE conversations SET is_read = 1 WHERE id = ?", (conversation_id,)
+        )
+
+
 def update_metadata(db: sqlite3.Connection, conversation: Conversation) -> None:
     latest = conversation.latest_email
     with db:
