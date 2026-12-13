@@ -1,15 +1,20 @@
 import { useState } from "react";
-import type { ConversationSort } from "../api/conversations";
+import type { ConversationSort, ConversationSummary } from "../api/conversations";
 import type { Topic } from "../api/topics";
 import { useConversations } from "../hooks/useConversations";
 import { AutoTrashToggle } from "./AutoTrashToggle";
+import { ConversationDrawer } from "./ConversationDrawer";
 import { ConversationTable } from "./ConversationTable";
 
 type Props = { topic: Topic; onTopicChanged: () => Promise<void> };
 
+type Opened = { topic: string; id: string; subject: string };
+
 export function TopicPage({ topic, onTopicChanged }: Props) {
   const [sort, setSort] = useState<ConversationSort>("priority");
-  const state = useConversations(topic, sort);
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const { state, markRead } = useConversations(topic, sort);
+  const open = opened?.topic === topic.name ? opened : null;
 
   return (
     <section>
@@ -38,7 +43,22 @@ export function TopicPage({ topic, onTopicChanged }: Props) {
       )}
       {state.status === "loaded" && state.conversations.length === 0 && <p className="muted">No Conversations.</p>}
       {state.status === "loaded" && state.conversations.length > 0 && (
-        <ConversationTable conversations={state.conversations} sort={sort} onSort={setSort} />
+        <ConversationTable
+          conversations={state.conversations}
+          sort={sort}
+          onSort={setSort}
+          selectedId={open?.id ?? null}
+          onOpen={(c: ConversationSummary) => setOpened({ topic: topic.name, id: c.id, subject: c.subject })}
+        />
+      )}
+      {open && (
+        <ConversationDrawer
+          key={open.id}
+          id={open.id}
+          subject={open.subject}
+          onClose={() => setOpened(null)}
+          onOpened={markRead}
+        />
       )}
     </section>
   );
