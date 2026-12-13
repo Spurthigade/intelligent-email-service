@@ -1,0 +1,203 @@
+import json
+from datetime import datetime, timedelta
+
+from intelligent_email_service.services.classification import (
+    CLASSIFICATION_PROMPT_KEY,
+)
+from intelligent_email_service.services.trash_digest import TRASH_DIGEST_PROMPT_KEY
+from tests.api.test_sync import classify_as, conversation_ids, wait_for_sync
+from tests.support import NOW
+
+
+def auto_trash(client, topic: str, on: bool = True) -> None:
+    assert client.patch(f"/topics/{topic}", json={"auto_trash": on}).status_code == 200
+
+
+def summarize_as(llm, *summaries: str) -> None:
+    llm.script(
+        TRASH_DIGEST_PROMPT_KEY, *(json.dumps({"summary": s}) for s in summaries)
+    )
+
+
+def test_conversation_in_auto_trash_topic_is_trashed_during_sync(
+    client, mailbox, llm
+):
+    auto_trash(client, "promotions")
+    classify_as(llm, "promotions", "low")
+    summarize_as(llm, "A sale.")
+    mailbox.add_email("c1", "shop@example.com", "Sale", "50% off", NOW - timedelta(1))
+    mailbox.add_email("c1", "shop@example.com", "Re: Sale", "Last day", NOW)
+
+    client.post("/sync")
+    job = wait_for_sync(client)
+
+    assert job["status"] == "succeeded"
+    assert (job["classified"], job["trashed"]) == (1, 2)
+    assert mailbox.is_trashed("c1")
+    assert conversation_ids(client, "promotions") == set()
+
+
+def test_sync_job_that_trashed_creates_one_digest_with_an_entry_per_email(
+    client, mailbox, llm
+):
+    auto_trash(client, "promotions")
+    classify_as(llm, "promotions", "low")
+    summarize_as(llm, "Code SAVE50 gives 50% off until Dec 31.")
+    mailbox.add_email("c1", "shop@example.com", "Sale", "SAVE50", NOW - timedelta(2))
+    mailbox.add_email("c1", "shop@example.com", "Re: Sale", "Last day", NOW)
+    mailbox.add_email("c2", "deals@example.com", "Deals", "Deals", NOW - timedelta(1))
+
+    client.post("/sync")
+    job = wait_for_sync(client)
+
+    assert job["trashed"] == 3
+    [digest] = client.get("/digests").json()
+    assert (digest["sync_job_id"], digest["entry_count"]) == (job["id"], 3)
+    detail = client.get(f"/digests/{digest['id']}").json()
+    assert [(e["sender"], e["subject"]) for e in detail["entries"]] == [
+        ("shop@example.com", "Sale"),
+        ("deals@example.com", "Deals"),
+        ("shop@example.com", "Re: Sale"),
+    ]
+    first = detail["entries"][0]
+    assert first["summary"] == "Code SAVE50 gives 50% off until Dec 31."
+    assert datetime.fromisoformat(first["received_at"]) == NOW - timedelta(2)
+
+
+def test_sync_job_that_trashed_nothing_creates_no_digest(client, mailbox, llm):
+    classify_as(llm, "promotions", "low")
+    mailbox.add_email("c1", "shop@example.com", "Sale", "50% off", NOW - timedelta(1))
+
+    client.post("/sync")
+    job = wait_for_sync(client)
+
+    assert job["trashed"] == 0
+    assert not mailbox.is_trashed("c1")
+    assert client.get("/digests").json() == []
+
+
+def test_high_priority_conversation_is_never_auto_trashed(client, mailbox, llm):
+    auto_trash(client, "promotions")
+    classify_as(llm, "promotions", "high")
+    mailbox.add_email("c1", "shop@example.com", "Act now", "Pay", NOW - timedelta(1))
+
+    client.post("/sync")
+    job = wait_for_sync(client)
+
+    assert job["trashed"] == 0
+    assert not mailbox.is_trashed("c1")
+    assert conversation_ids(client, "promotions") == {"c1"}
+    assert client.get("/digests").json() == []
+
+
+def test_reply_to_trashed_conversation_is_trashed_again_with_its_own_entry(
+    client, mailbox, llm, clock
+):
+    auto_trash(client, "promotions")
+    classify_as(llm, "promotions", "low")
+    summarize_as(llm, "A sale.")
+    mailbox.add_email("c1", "shop@example.com", "Sale", "50% off", NOW - timedelta(1))
+    client.post("/sync")
+    first_job = wait_for_sync(client)
+
+    auto_trash(client, "promotions", on=False)
+    clock.now = NOW + timedelta(hours=2)
+    mailbox.add_email("c1", "shop@example.com", "Re: Sale", "Extended", NOW)
+    client.post("/sync")
+    job = wait_for_sync(client)
+
+    assert (job["fetched"], job["classified"], job["trashed"]) == (1, 0, 1)
+    assert mailbox.is_trashed("c1")
+    assert conversation_ids(client, "promotions") == set()
+    newest, oldest = client.get("/digests").json()
+    assert (newest["sync_job_id"], newest["entry_count"]) == (job["id"], 1)
+    assert (oldest["sync_job_id"], oldest["entry_count"]) == (first_job["id"], 1)
+    [entry] = client.get(f"/digests/{newest['id']}").json()["entries"]
+    assert entry["subject"] == "Re: Sale"
+
+
+def test_turning_auto_trash_on_does_not_trash_already_classified_conversations(
+    client, mailbox, llm, clock
+):
+    classify_as(llm, "promotions", "low")
+    mailbox.add_email("c1", "shop@example.com", "Sale", "50% off", NOW - timedelta(1))
+    client.post("/sync")
+    wait_for_sync(client)
+
+    auto_trash(client, "promotions")
+    clock.now = NOW + timedelta(hours=2)
+    mailbox.add_email("c1", "shop@example.com", "Re: Sale", "Extended", NOW)
+    client.post("/sync")
+    job = wait_for_sync(client)
+
+    assert job["trashed"] == 0
+    assert not mailbox.is_trashed("c1")
+    assert conversation_ids(client, "promotions") == {"c1"}
+
+
+def test_failed_classification_is_not_auto_trashed_even_if_other_is_auto_trash(
+    client, mailbox, llm
+):
+    auto_trash(client, "other")
+    llm.script(CLASSIFICATION_PROMPT_KEY, "not json")
+    mailbox.add_email("c1", "a@example.com", "Hmm", "Hmm", NOW - timedelta(1))
+
+    client.post("/sync")
+    job = wait_for_sync(client)
+
+    assert (job["failed"], job["trashed"]) == (1, 0)
+    assert not mailbox.is_trashed("c1")
+    assert conversation_ids(client, "other") == {"c1"}
+
+
+def test_conversation_is_kept_when_its_digest_entry_cannot_be_written(
+    client, mailbox, llm
+):
+    auto_trash(client, "promotions")
+    classify_as(llm, "promotions", "low")
+    llm.script(TRASH_DIGEST_PROMPT_KEY, "not json")
+    mailbox.add_email("c1", "shop@example.com", "Sale", "50% off", NOW - timedelta(1))
+
+    client.post("/sync")
+    job = wait_for_sync(client)
+
+    assert (job["status"], job["classified"], job["trashed"]) == ("succeeded", 1, 0)
+    assert not mailbox.is_trashed("c1")
+    assert conversation_ids(client, "promotions") == {"c1"}
+    assert client.get("/digests").json() == []
+
+
+def test_digest_summaries_come_from_the_body_but_bodies_are_not_stored(
+    client, deps, mailbox, llm
+):
+    auto_trash(client, "receipts")
+    classify_as(llm, "receipts", "low")
+    summarize_as(llm, "Paid $12.")
+    body = "x" * 100 + " SECRET-BODY-MARKER $12"
+    mailbox.add_email("c1", "shop@example.com", "Receipt", body, NOW - timedelta(1))
+
+    client.post("/sync")
+    wait_for_sync(client)
+
+    digest_call = next(m for m in llm.calls if TRASH_DIGEST_PROMPT_KEY in m[0].content)
+    assert "SECRET-BODY-MARKER" in digest_call[-1].content
+    assert "SECRET-BODY-MARKER" not in "\n".join(deps.db.iterdump())
+
+
+def test_deleting_a_digest_removes_only_the_apps_record(client, mailbox, llm):
+    auto_trash(client, "promotions")
+    classify_as(llm, "promotions", "low")
+    summarize_as(llm, "A sale.")
+    mailbox.add_email("c1", "shop@example.com", "Sale", "50% off", NOW - timedelta(1))
+    client.post("/sync")
+    wait_for_sync(client)
+    [digest] = client.get("/digests").json()
+
+    response = client.delete(f"/digests/{digest['id']}")
+
+    assert response.status_code == 204
+    assert client.get("/digests").json() == []
+    assert client.get(f"/digests/{digest['id']}").status_code == 404
+    assert client.delete(f"/digests/{digest['id']}").status_code == 404
+    assert mailbox.is_trashed("c1")
+    assert mailbox.sent == []

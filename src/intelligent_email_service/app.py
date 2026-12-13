@@ -3,7 +3,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from intelligent_email_service.api import auth, conversations, settings, sync, topics
+from intelligent_email_service.api import (
+    auth,
+    conversations,
+    digests,
+    settings,
+    sync,
+    topics,
+)
 from intelligent_email_service.api.deps import AppDeps
 from intelligent_email_service.services.sync import SyncJobs
 
@@ -26,4 +33,5 @@ def create_app(deps: AppDeps) -> FastAPI:
     app.include_router(sync.router)
     app.include_router(settings.router)
     app.include_router(conversations.router)
+    app.include_router(digests.router)
     return app

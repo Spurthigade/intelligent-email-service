@@ -1,0 +1,37 @@
+from pydantic import BaseModel, Field
+
+from intelligent_email_service.llm.structured import StructuredLLMClient
+from intelligent_email_service.models.digest import DigestEntry
+from intelligent_email_service.models.email import Email
+from intelligent_email_service.prompts.trash_digest import (
+    TRASH_DIGEST_PROMPT_KEY,
+    build_trash_digest_messages,
+)
+
+__all__ = ["TRASH_DIGEST_PROMPT_KEY", "TrashDigestWriter"]
+
+MAX_SUMMARY_LENGTH = 400
+
+
+class _Summary(BaseModel):
+    summary: str = Field(min_length=1, max_length=MAX_SUMMARY_LENGTH)
+
+
+class TrashDigestWriter:
+    def __init__(
+        self, structured_client: StructuredLLMClient, temperature: float = 0.1
+    ) -> None:
+        self.structured_client = structured_client
+        self.temperature = temperature
+
+    async def entry_for(self, email: Email) -> DigestEntry:
+        """Raises LLMError when no valid summary can be produced."""
+        result = await self.structured_client.generate(
+            build_trash_digest_messages(email), _Summary, temperature=self.temperature
+        )
+        return DigestEntry(
+            sender=email.sender,
+            subject=email.subject,
+            received_at=email.received_at,
+            summary=result.data.summary,
+        )
