@@ -326,6 +326,15 @@ async def test_replying_after_my_own_email_goes_to_its_recipients(
     assert sent["To"] == "Bob <bob@example.com>"
 
 
+async def test_the_drawer_sees_what_a_reply_will_use(mailbox, gmail, replying):
+    gmail.on("GET", "/threads/t1", reply_thread(reply_to="Alice <alice@home.example>"))
+
+    latest = (await mailbox.get_conversation("t1")).latest_email
+
+    assert latest.reply_to == "Alice <alice@home.example>"
+    assert await mailbox.own_address() == "me@example.com"
+
+
 TRASHED = httpx.Response(200, json={"id": "t1"})
 
 

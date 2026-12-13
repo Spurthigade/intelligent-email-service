@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from email.message import EmailMessage, Message
 from email.policy import default as default_policy
-from email.utils import formataddr, getaddresses
+from email.utils import getaddresses
 from html.parser import HTMLParser
 from typing import Any
 
@@ -24,7 +24,12 @@ from intelligent_email_service.mailbox.base import (
     MailboxAuthError,
     MailboxError,
 )
-from intelligent_email_service.models.email import Conversation, Email
+from intelligent_email_service.models.email import (
+    Conversation,
+    Email,
+    Recipients,
+    reply_recipients,
+)
 
 GMAIL_BASE_URL = "https://gmail.googleapis.com/gmail/v1/users/me"
 REPLY_HEADERS = ["From", "To", "Cc", "Reply-To", "Subject", "Message-ID", "References"]
@@ -101,8 +106,13 @@ class GmailMailbox:
         ]
         if not messages:
             raise ConversationNotFoundError(conversation_id)
-        latest = _headers(max(messages, key=lambda m: int(m["internalDate"])))
-        reply = _build_reply(latest, body, await self._own_address(), reply_all)
+        latest = max(messages, key=lambda m: int(m["internalDate"]))
+        recipients = reply_recipients(
+            _with_named_recipients(latest, conversation_id),
+            await self.own_address(),
+            reply_all=reply_all,
+        )
+        reply = _build_reply(_headers(latest), body, recipients)
         raw = base64.urlsafe_b64encode(reply.as_bytes()).decode()
         payload = {"raw": raw, "threadId": conversation_id}
         await self._request("POST", "/messages/send", 100, json=payload)
@@ -115,7 +125,7 @@ class GmailMailbox:
             json={"removeLabelIds": ["UNREAD"]},
         )
 
-    async def _own_address(self) -> str:
+    async def own_address(self) -> str:
         if self._address is None:
             profile = await self._request("GET", "/profile", 1)
             self._address = profile["emailAddress"].lower()
@@ -237,27 +247,18 @@ def _addresses(value: str) -> list[str]:
     return [address for _, address in getaddresses([value]) if address]
 
 
-def _recipients(*values: str, excluding: set[str]) -> list[str]:
-    recipients = []
-    for name, address in getaddresses(list(values)):
-        if address and address.lower() not in excluding:
-            excluding.add(address.lower())
-            recipients.append(formataddr((name, address)))
-    return recipients
+def _with_named_recipients(message: dict[str, Any], conversation_id: str) -> Email:
+    """The Email with To and Cc kept as headers, so a reply keeps display names."""
+    headers = _headers(message)
+    return _to_email(message, conversation_id).model_copy(
+        update={"to": [headers.get("to", "")], "cc": [headers.get("cc", "")]}
+    )
 
 
 def _build_reply(
-    latest: dict[str, str], body: str, own_address: str, reply_all: bool
+    latest: dict[str, str], body: str, recipients: Recipients
 ) -> EmailMessage:
-    seen = {own_address}
-    if own_address in {a.lower() for a in _addresses(latest.get("from", ""))}:
-        to = _recipients(latest.get("to", ""), excluding=seen)
-    else:
-        sender = latest.get("reply-to") or latest.get("from", "")
-        to = _recipients(sender, excluding=seen)
-        if reply_all:
-            to += _recipients(latest.get("to", ""), excluding=seen)
-    cc = _recipients(latest.get("cc", ""), excluding=seen) if reply_all else []
+    to, cc = recipients.to, recipients.cc
     subject = latest.get("subject", "")
     if not subject.lower().startswith("re:"):
         subject = f"Re: {subject}"
@@ -281,6 +282,7 @@ def _to_email(message: dict[str, Any], conversation_id: str) -> Email:
         id=message["id"],
         conversation_id=conversation_id,
         sender=headers.get("from", ""),
+        reply_to=headers.get("reply-to"),
         to=_addresses(headers.get("to", "")),
         cc=_addresses(headers.get("cc", "")),
         subject=headers.get("subject", ""),

@@ -35,7 +35,14 @@ class Mailbox(Protocol):
     async def send_reply(
         self, conversation_id: str, body: str, *, reply_all: bool
     ) -> None:
-        """Reply to the latest Email in the same Conversation."""
+        """Reply to the latest Email in the same Conversation.
+
+        Recipients follow `reply_recipients`.
+        """
         ...
 
     async def mark_read(self, conversation_id: str) -> None: ...
+
+    async def own_address(self) -> str:
+        """The Mailbox owner's email address."""
+        ...

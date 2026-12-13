@@ -1,4 +1,9 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
 
 from intelligent_email_service.api.deps import Deps
 from intelligent_email_service.mailbox.base import (
@@ -6,18 +11,38 @@ from intelligent_email_service.mailbox.base import (
     MailboxAuthError,
     MailboxError,
 )
+from intelligent_email_service.models.llm import ChatMessage
 from intelligent_email_service.services.conversations import (
+    ModelError,
     OpenedConversation,
+    Revision,
     open_conversation,
+    revise_draft,
 )
 
 router = APIRouter()
 
 
-@router.get("/conversations/{conversation_id}")
-async def get_conversation(conversation_id: str, deps: Deps) -> OpenedConversation:
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class RevisionRequest(BaseModel):
+    history: list[ChatTurn] = Field(default_factory=list)
+    draft: str
+    instruction: str = Field(min_length=1)
+
+
+class ReplyRequest(BaseModel):
+    body: str = Field(min_length=1)
+    reply_all: bool = False
+
+
+@contextmanager
+def mailbox_errors(action: str) -> Iterator[None]:
     try:
-        return await open_conversation(deps.db, deps.mailbox, deps.llm, conversation_id)
+        yield
     except ConversationNotFoundError:
         raise HTTPException(
             404, "This Conversation is no longer in the Mailbox."
@@ -25,4 +50,37 @@ async def get_conversation(conversation_id: str, deps: Deps) -> OpenedConversati
     except MailboxAuthError as exc:
         raise HTTPException(401, str(exc)) from None
     except MailboxError as exc:
-        raise HTTPException(502, f"Couldn't open the Conversation: {exc}") from None
+        raise HTTPException(502, f"Couldn't {action}: {exc}") from None
+
+
+@router.get("/conversations/{conversation_id}")
+async def get_conversation(conversation_id: str, deps: Deps) -> OpenedConversation:
+    with mailbox_errors("open the Conversation"):
+        return await open_conversation(deps.db, deps.mailbox, deps.llm, conversation_id)
+
+
+@router.post("/conversations/{conversation_id}/drafts")
+async def post_draft(
+    conversation_id: str, revision: RevisionRequest, deps: Deps
+) -> Revision:
+    history = [ChatMessage.model_validate(t.model_dump()) for t in revision.history]
+    with mailbox_errors("open the Conversation"):
+        try:
+            return await revise_draft(
+                deps.mailbox,
+                deps.llm,
+                conversation_id,
+                history,
+                revision.draft,
+                revision.instruction,
+            )
+        except ModelError as exc:
+            raise HTTPException(502, str(exc)) from None
+
+
+@router.post("/conversations/{conversation_id}/replies", status_code=204)
+async def send_reply(conversation_id: str, reply: ReplyRequest, deps: Deps) -> None:
+    with mailbox_errors("send the reply"):
+        await deps.mailbox.send_reply(
+            conversation_id, reply.body, reply_all=reply.reply_all
+        )
