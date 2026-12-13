@@ -1,36 +1,15 @@
-import { useEffect, useState } from "react";
-import { type DigestEntry, type DigestSummary, deleteDigest, fetchDigestEntries, fetchDigests } from "../api/digests";
-
-type State = { status: "loading" } | { status: "error" } | { status: "loaded"; digests: DigestSummary[] };
+import type { DigestSummary } from "../api/digests";
+import { useDigestEntries, useDigests } from "../hooks/useDigests";
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleString();
 }
 
 export function DigestsPage() {
-  const [state, setState] = useState<State>({ status: "loading" });
-  const [error, setError] = useState<string | null>(null);
+  const { state, error, remove } = useDigests();
 
-  useEffect(() => {
-    let cancelled = false;
-    fetchDigests().then(
-      (digests) => !cancelled && setState({ status: "loaded", digests }),
-      () => !cancelled && setState({ status: "error" }),
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  async function remove(id: number) {
-    if (!window.confirm("Delete this digest? Gmail is not affected.")) return;
-    try {
-      await deleteDigest(id);
-      setError(null);
-      setState((s) => (s.status === "loaded" ? { ...s, digests: s.digests.filter((d) => d.id !== id) } : s));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't delete the Trash Digest.");
-    }
+  function confirmRemove(id: number) {
+    if (window.confirm("Delete this digest? Gmail is not affected.")) void remove(id);
   }
 
   return (
@@ -49,23 +28,14 @@ export function DigestsPage() {
       )}
       {state.status === "loaded" && state.digests.length === 0 && <p className="muted">Nothing trashed yet.</p>}
       {state.status === "loaded" &&
-        state.digests.map((digest) => <DigestView key={digest.id} digest={digest} onDelete={() => remove(digest.id)} />)}
+        state.digests.map((digest) => <DigestView key={digest.id} digest={digest} onDelete={() => confirmRemove(digest.id)} />)}
     </section>
   );
 }
 
 function DigestView({ digest, onDelete }: { digest: DigestSummary; onDelete: () => void }) {
-  const [entries, setEntries] = useState<DigestEntry[] | "loading" | "error" | null>(null);
+  const { entries, show } = useDigestEntries(digest.id);
   const titleId = `digest-${digest.id}`;
-
-  async function showEntries() {
-    setEntries("loading");
-    try {
-      setEntries(await fetchDigestEntries(digest.id));
-    } catch {
-      setEntries("error");
-    }
-  }
 
   return (
     <section className="digest" aria-labelledby={titleId}>
@@ -76,7 +46,7 @@ function DigestView({ digest, onDelete }: { digest: DigestSummary; onDelete: () 
             {digest.entryCount} {digest.entryCount === 1 ? "entry" : "entries"}
           </span>
           {entries === null && (
-            <button type="button" className="link" onClick={() => void showEntries()}>
+            <button type="button" className="link" onClick={() => void show()}>
               Show entries
             </button>
           )}
