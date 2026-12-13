@@ -136,6 +136,20 @@ describe("Conversation drawer", () => {
     expect(within(drawer).queryByText("Summarizing…")).not.toBeInTheDocument();
     expect(screen.getByRole("row", { name: /Meeting/ })).not.toHaveClass("read");
   });
+
+  it("asks to sign in again when Google rejected the saved login", async () => {
+    const routes: Record<string, unknown> = {
+      "GET /conversations/c1": { status: 401, body: { detail: "Google rejected the saved login; sign in again" } },
+    };
+    renderApp(routes);
+    await screen.findByRole("button", { name: "Sign out" });
+    routes["GET /auth/status"] = { status: "needs_reauth" };
+
+    await openRow();
+
+    const banner = screen.getByRole("banner");
+    expect(await within(banner).findByRole("link", { name: "Sign in with Google" })).toBeInTheDocument();
+  });
 });
 
 const DRAFTS = "POST /conversations/c1/drafts";
@@ -262,6 +276,20 @@ describe("Revising and sending a reply", () => {
     expect(await within(drawer).findByRole("alert")).toHaveTextContent("Couldn't reach Gmail");
     expect(within(drawer).getByLabelText("Reply")).toHaveValue("Friday at 3pm is great.");
     expect(within(drawer).getByRole("button", { name: "Send" })).toBeInTheDocument();
+  });
+
+  it("asks to sign in again when sending is refused by Google", async () => {
+    const routes: Record<string, unknown> = {
+      [REPLIES]: { status: 401, body: { detail: "Google rejected the saved login; sign in again" } },
+    };
+    const { drawer } = await openLoaded(routes);
+    routes["GET /auth/status"] = { status: "needs_reauth" };
+
+    await userEvent.click(within(drawer).getByRole("button", { name: "Send" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Confirm send" }));
+
+    const banner = screen.getByRole("banner");
+    expect(await within(banner).findByRole("link", { name: "Sign in with Google" })).toBeInTheDocument();
   });
 
   it("discards the chat when the drawer closes", async () => {

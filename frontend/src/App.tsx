@@ -7,13 +7,18 @@ import { SettingsPage } from "./components/SettingsPage";
 import { Sidebar } from "./components/Sidebar";
 import { SyncStatusPanel } from "./components/SyncStatusPanel";
 import { TopicPage } from "./components/TopicPage";
+import { useAuth } from "./hooks/useAuth";
 import { useSyncJob } from "./hooks/useSyncJob";
 import { useTopics } from "./hooks/useTopics";
 import type { View } from "./view";
 
 export function App() {
   const { state, reload } = useTopics();
-  const sync = useSyncJob(reload);
+  const auth = useAuth();
+  const sync = useSyncJob((job) => {
+    void reload();
+    if (job.status === "failed") void auth.refresh();
+  });
   const [selected, setSelected] = useState<View | null>(null);
   const [adding, setAdding] = useState(false);
   const topics = state.status === "loaded" ? state.topics : [];
@@ -24,7 +29,7 @@ export function App() {
     <div className="shell">
       <header className="topbar">
         <strong>Inbox Organizer</strong>
-        <AuthControls>
+        <AuthControls state={auth.state} onLogout={() => void auth.logout()}>
           <button type="button" className="primary" onClick={() => void sync.start()}>
             {isActive(sync.state.job) ? "Syncing…" : "Sync"}
           </button>
@@ -40,7 +45,7 @@ export function App() {
             Couldn't load Topics. Is the backend running?
           </p>
         )}
-        {currentTopic && <TopicPage topic={currentTopic} onTopicChanged={reload} />}
+        {currentTopic && <TopicPage topic={currentTopic} onTopicChanged={reload} onAuthExpired={() => void auth.refresh()} />}
         {view?.kind === "digests" && <DigestsPage />}
         {view?.kind === "settings" && <SettingsPage />}
       </main>

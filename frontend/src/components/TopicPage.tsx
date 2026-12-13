@@ -6,11 +6,11 @@ import { AutoTrashToggle } from "./AutoTrashToggle";
 import { ConversationDrawer } from "./ConversationDrawer";
 import { ConversationTable } from "./ConversationTable";
 
-type Props = { topic: Topic; onTopicChanged: () => Promise<void> };
+type Props = { topic: Topic; onTopicChanged: () => Promise<void>; onAuthExpired: () => void };
 
 type Opened = { topic: string; id: string; subject: string };
 
-export function TopicPage({ topic, onTopicChanged }: Props) {
+export function TopicPage({ topic, onTopicChanged, onAuthExpired }: Props) {
   const [sort, setSort] = useState<ConversationSort>("priority");
   const [opened, setOpened] = useState<Opened | null>(null);
   const { state, markRead } = useConversations(topic, sort);
@@ -58,6 +58,7 @@ export function TopicPage({ topic, onTopicChanged }: Props) {
           subject={open.subject}
           onClose={() => setOpened(null)}
           onOpened={markRead}
+          onAuthExpired={onAuthExpired}
         />
       )}
     </section>

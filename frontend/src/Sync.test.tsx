@@ -108,4 +108,25 @@ describe("Sync", () => {
     expect(await within(panel()).findByText("failed")).toBeInTheDocument();
     expect(panel()).toHaveTextContent("Gmail is unreachable");
   });
+
+  it("asks to sign in again when a Sync fails because Google rejected the login", async () => {
+    const routes: Record<string, unknown> = {
+      "GET /topics": topics,
+      "GET /sync/current": null,
+      "POST /sync": { status: 202, body: job() },
+    };
+    const { sse } = mockApi(routes);
+    render(<App />);
+    await waitFor(() => expect(sse.isOpen("/sync/events")).toBe(true));
+    await userEvent.click(syncButton());
+
+    routes["GET /auth/status"] = { status: "needs_reauth" };
+    act(() =>
+      sse.emit("/sync/events", job({ status: "failed", error: "Google rejected the saved login; sign in again" })),
+    );
+
+    const banner = screen.getByRole("banner");
+    expect(await within(banner).findByRole("link", { name: "Sign in with Google" })).toBeInTheDocument();
+    expect(banner).toHaveTextContent("Your Google sign-in expired");
+  });
 });

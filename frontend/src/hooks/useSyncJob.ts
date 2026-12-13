@@ -7,7 +7,7 @@ export type SyncState = {
   notice: string | null;
 };
 
-export function useSyncJob(onFinished: () => void) {
+export function useSyncJob(onFinished: (job: SyncJob) => void) {
   const [state, setState] = useState<SyncState>({ job: null, loaded: false, notice: null });
   const onFinishedRef = useRef(onFinished);
   useEffect(() => {
@@ -21,7 +21,7 @@ export function useSyncJob(onFinished: () => void) {
       .catch(() => !cancelled && setState((s) => ({ ...s, loaded: true, notice: "Couldn't load the Sync status." })));
     const unsubscribe = subscribeToSyncJobs((job) => {
       setState({ job, loaded: true, notice: null });
-      if (!isActive(job)) onFinishedRef.current();
+      if (!isActive(job)) onFinishedRef.current(job);
     });
     return () => {
       cancelled = true;
