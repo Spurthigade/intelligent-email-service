@@ -135,6 +135,7 @@ describe("Auto-Trash toggle", () => {
   it("shows an error and keeps the old value when the update fails", async () => {
     mockApi({
       "GET /topics": [newsletters, other],
+      "GET /topics/newsletters/conversations?sort=priority": [],
       "PATCH /topics/newsletters": { status: 500, body: { detail: "boom" } },
     });
     render(<App />);
