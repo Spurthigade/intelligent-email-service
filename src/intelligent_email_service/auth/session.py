@@ -135,6 +135,12 @@ class AuthSession:
             self._remember(tokens)
             return tokens.access_token
 
+    async def reject_login(self) -> None:
+        """Google refused a fresh access token; the user must sign in again."""
+        async with self._lock:
+            self._forget()
+            self._needs_reauth = True
+
     async def sign_out(self) -> None:
         """Revokes the app's access at Google and clears the keychain."""
         async with self._lock:

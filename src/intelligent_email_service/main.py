@@ -16,7 +16,7 @@ from intelligent_email_service.keychain import KeyringKeyStore
 from intelligent_email_service.llm.active import ActiveModelClient, ProviderHttpClients
 from intelligent_email_service.llm.anthropic import ANTHROPIC_BASE_URL
 from intelligent_email_service.llm.openai import OPENAI_BASE_URL
-from intelligent_email_service.mailbox.fake import FakeMailbox
+from intelligent_email_service.mailbox.gmail import GMAIL_BASE_URL, GmailMailbox
 from intelligent_email_service.models.settings import ModelSettings
 from intelligent_email_service.store.settings import get_model_settings
 
@@ -54,17 +54,18 @@ def main() -> None:
         anthropic=httpx.AsyncClient(base_url=ANTHROPIC_BASE_URL, timeout=cloud_timeout),
         openai=httpx.AsyncClient(base_url=OPENAI_BASE_URL, timeout=cloud_timeout),
     )
+    auth = build_auth(settings)
+    gmail = httpx.AsyncClient(base_url=GMAIL_BASE_URL, timeout=30)
     deps = AppDeps(
         db=db,
-        # Replaced by the Gmail Mailbox in #10.
-        mailbox=FakeMailbox(address="me@localhost", clock=now),
+        mailbox=GmailMailbox(auth, gmail),
         llm=ActiveModelClient(
             lambda: get_model_settings(db) or default_model, keys, http, settings
         ),
         clock=now,
         keys=keys,
         default_model=default_model,
-        auth=build_auth(settings),
+        auth=auth,
         frontend_url=settings.frontend_url,
     )
     uvicorn.run(create_app(deps), host=settings.host, port=settings.port)
