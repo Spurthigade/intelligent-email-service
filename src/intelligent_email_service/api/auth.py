@@ -20,7 +20,7 @@ class AuthStatusResponse(BaseModel):
 
 @router.get("/status")
 async def get_status(deps: Deps) -> AuthStatusResponse:
-    return AuthStatusResponse(status=deps.auth.status)
+    return AuthStatusResponse(status=await deps.auth.status())
 
 
 @router.get("/login")
@@ -38,7 +38,7 @@ async def login(deps: Deps) -> RedirectResponse:
 @router.post("/logout")
 async def logout(deps: Deps) -> AuthStatusResponse:
     await deps.auth.sign_out()
-    return AuthStatusResponse(status=deps.auth.status)
+    return AuthStatusResponse(status=await deps.auth.status())
 
 
 @router.get("/callback")

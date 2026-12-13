@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from intelligent_email_service.api.deps import AppDeps, Deps
+from intelligent_email_service.keychain import api_key_entry
 from intelligent_email_service.models.settings import (
     KEYED_PROVIDERS,
     KeyedProvider,
@@ -24,15 +25,15 @@ class ModelSettingsOut(BaseModel):
 
 @router.get("/model")
 async def get_model(deps: Deps) -> ModelSettingsOut:
-    return _model_settings_out(deps)
+    return await _model_settings_out(deps)
 
 
 @router.put("/model")
 async def put_model(body: ModelSettings, deps: Deps) -> ModelSettingsOut:
-    if body.provider != "ollama" and deps.keys.get_api_key(body.provider) is None:
+    if body.provider != "ollama" and not await _has_api_key(deps, body.provider):
         raise HTTPException(409, f"Save an API key for {body.provider} first")
     save_model_settings(deps.db, body)
-    return _model_settings_out(deps)
+    return await _model_settings_out(deps)
 
 
 class ApiKeyIn(BaseModel):
@@ -45,13 +46,17 @@ class ApiKeyIn(BaseModel):
 async def put_api_key(provider: str, body: ApiKeyIn, deps: Deps) -> None:
     if provider not in KEYED_PROVIDERS:
         raise HTTPException(404, f"No API key is used for provider {provider!r}")
-    deps.keys.set_api_key(provider, body.api_key)
+    await deps.keychain.set(api_key_entry(provider), body.api_key)
 
 
-def _model_settings_out(deps: AppDeps) -> ModelSettingsOut:
+async def _has_api_key(deps: AppDeps, provider: KeyedProvider) -> bool:
+    return await deps.keychain.get(api_key_entry(provider)) is not None
+
+
+async def _model_settings_out(deps: AppDeps) -> ModelSettingsOut:
     active = get_model_settings(deps.db) or deps.default_model
     return ModelSettingsOut(
         provider=active.provider,
         model=active.model,
-        api_keys={p: deps.keys.get_api_key(p) is not None for p in KEYED_PROVIDERS},
+        api_keys={p: await _has_api_key(deps, p) for p in KEYED_PROVIDERS},
     )

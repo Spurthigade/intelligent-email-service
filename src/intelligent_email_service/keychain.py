@@ -1,38 +1,55 @@
+import asyncio
 from typing import Protocol
 
 import keyring
+from keyring.errors import PasswordDeleteError
 
 from intelligent_email_service.models.settings import KeyedProvider
 
 SERVICE_NAME = "intelligent-email-service"
 
 
-class KeyStore(Protocol):
-    def get_api_key(self, provider: KeyedProvider) -> str | None: ...
+class Keychain(Protocol):
+    """Secrets such as API keys and the Google refresh token, by entry name."""
 
-    def set_api_key(self, provider: KeyedProvider, api_key: str) -> None: ...
+    async def get(self, entry: str) -> str | None: ...
 
+    async def set(self, entry: str, value: str) -> None: ...
 
-class KeyringKeyStore:
-    """API keys in the OS keychain, one entry per provider."""
-
-    def get_api_key(self, provider: KeyedProvider) -> str | None:
-        return keyring.get_password(SERVICE_NAME, _username(provider))
-
-    def set_api_key(self, provider: KeyedProvider, api_key: str) -> None:
-        keyring.set_password(SERVICE_NAME, _username(provider), api_key)
+    async def delete(self, entry: str) -> None:
+        """Remove the entry; does nothing if it is absent."""
+        ...
 
 
-class InMemoryKeyStore:
-    def __init__(self) -> None:
-        self._keys: dict[str, str] = {}
+class OSKeychain:
+    """The OS keychain; calls run in a worker thread so they never block the loop."""
 
-    def get_api_key(self, provider: KeyedProvider) -> str | None:
-        return self._keys.get(provider)
+    async def get(self, entry: str) -> str | None:
+        return await asyncio.to_thread(keyring.get_password, SERVICE_NAME, entry)
 
-    def set_api_key(self, provider: KeyedProvider, api_key: str) -> None:
-        self._keys[provider] = api_key
+    async def set(self, entry: str, value: str) -> None:
+        await asyncio.to_thread(keyring.set_password, SERVICE_NAME, entry, value)
+
+    async def delete(self, entry: str) -> None:
+        try:
+            await asyncio.to_thread(keyring.delete_password, SERVICE_NAME, entry)
+        except PasswordDeleteError:
+            pass
 
 
-def _username(provider: KeyedProvider) -> str:
+class InMemoryKeychain:
+    def __init__(self, entries: dict[str, str] | None = None) -> None:
+        self.entries: dict[str, str] = dict(entries or {})
+
+    async def get(self, entry: str) -> str | None:
+        return self.entries.get(entry)
+
+    async def set(self, entry: str, value: str) -> None:
+        self.entries[entry] = value
+
+    async def delete(self, entry: str) -> None:
+        self.entries.pop(entry, None)
+
+
+def api_key_entry(provider: KeyedProvider) -> str:
     return f"{provider}-api-key"

@@ -11,8 +11,8 @@ from intelligent_email_service.auth.google import (
     ClientCredentials,
     GoogleOAuthClient,
 )
-from intelligent_email_service.auth.secrets import SecretStore
 from intelligent_email_service.auth.session import AuthSession
+from intelligent_email_service.keychain import Keychain
 
 CREDENTIALS = ClientCredentials(
     client_id="test-client.apps.googleusercontent.com",
@@ -98,11 +98,11 @@ class FakeGoogle:
 
 
 def make_auth(
-    secrets: SecretStore, google: FakeGoogle, clock: Callable[[], datetime]
+    keychain: Keychain, google: FakeGoogle, clock: Callable[[], datetime]
 ) -> AuthSession:
     http_client = httpx.AsyncClient(transport=google.transport())
     return AuthSession(
-        secrets,
+        keychain,
         GoogleOAuthClient(CREDENTIALS, http_client),
         redirect_uri="http://127.0.0.1:8000/auth/callback",
         clock=clock,
