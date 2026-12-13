@@ -5,11 +5,8 @@ import httpx
 from pydantic import BaseModel, Field, ValidationError
 
 from intelligent_email_service.config import Settings
-from intelligent_email_service.llm.exceptions import (
-    LLMConnectionError,
-    LLMResponseError,
-    LLMTimeoutError,
-)
+from intelligent_email_service.llm.exceptions import LLMResponseError
+from intelligent_email_service.llm.http import post_json
 from intelligent_email_service.models.llm import (
     ChatMessage,
     LLMResponse,
@@ -63,31 +60,14 @@ class OllamaClient:
 
         start_time = time.perf_counter()
 
-        try:
-            response = await self.http_client.post(
-                "/api/chat",
-                json=payload,
-            )
-
-            response.raise_for_status()
-
-        except httpx.TimeoutException as exc:
-            raise LLMTimeoutError("Ollama request timed out") from exc
-
-        except httpx.HTTPStatusError as exc:
-            raise LLMResponseError(
-                f"Ollama returned HTTP {exc.response.status_code}"
-            ) from exc
-
-        except httpx.RequestError as exc:
-            raise LLMConnectionError("Failed to communicate with Ollama") from exc
-
+        data = await post_json(
+            self.http_client, "/api/chat", payload, headers={}, provider="Ollama"
+        )
         latency_ms = (time.perf_counter() - start_time) * 1000
 
         try:
-            raw_response = OllamaChatResponse.model_validate(response.json())
-
-        except (ValueError, ValidationError) as exc:
+            raw_response = OllamaChatResponse.model_validate(data)
+        except ValidationError as exc:
             raise LLMResponseError("Invalid Ollama response") from exc
 
         if not raw_response.done:
