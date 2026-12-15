@@ -1,0 +1,7 @@
+[
+  {"name": "promotions", "description": "Marketing, sales, offers and advertisements.", "auto_trash": true,
+   "priority_rules": {"low": "Always."}},
+  {"name": "security", "description": "Sign-in alerts, password resets and 2FA codes.",
+   "priority_rules": {"high": "A sign-in or change the owner didn't make.", "medium": "A new device the owner recognizes.", "low": "Routine policy updates."}},
+  {"name": "other", "description": "Anything that matches no other Topic."}
+]

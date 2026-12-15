@@ -1,0 +1,27 @@
+# Model evals
+
+Runs candidate models over synthetic data and writes metrics, with no verdicts, to `evals/results/<run-id>/report.md`. Results are appended as they arrive, so running the same command again with the same `--run-id` resumes the run.
+
+```sh
+# Classifier candidates (decision models run one repeat)
+uv run python -m evals.run --run-id round1 --suites classification --repeats 2 \
+  --models ollama:qwen3.5:4b,ollama:granite4.2:3b,ollama:qwen2.5:7b,systemone:laya,systemone:tev1:0.8b,systemone:tev1,systemone:nimble,systemone:jebadiah:4b,systemone:alanhuangya/OpenJev-1.7B@http://localhost:8009
+
+# Assistant candidates: digest twice, conversation and revision once
+uv run python -m evals.run --run-id round1 --suites digest --repeats 2 \
+  --models ollama:qwen3.5:9b,ollama:gemma4:12b,ollama:granite4.2:8b,ollama:qwen2.5:7b
+uv run python -m evals.run --run-id round1 --suites assistant \
+  --models ollama:qwen3.5:9b,ollama:gemma4:12b,ollama:granite4.2:8b,ollama:qwen2.5:7b
+
+# Rebuild the report from stored results
+uv run python -m evals.run --run-id round1 --report-only
+```
+
+- `ollama:<tag>` models chat with thinking off. `systemone:<model>` models answer `/v1/systemone` on Ollama, or on `@<url>` when served elsewhere. OpenJev-1.7B, for example, is served with `wev serve --model alanhuangya/OpenJev-1.7B --port 8009`, installed outside this project.
+- `--variants` limits a run to some variants:
+  - Classification: `batch{1,5,10}-{global,per_topic}`, or `decision-{global,per_topic}` for decision models.
+  - Digest: `chunk{1,5,10}`.
+  - Assistant: `conversation`, `revision`.
+- Close other apps first: the run warns when swap is already in use.
+- Optional settings go in `evals/.env` with the `EVAL_` prefix: `OLLAMA_BASE_URL`, `CONTEXT_WINDOW`, `MAX_OUTPUT_TOKENS`, `TIMEOUT_SECONDS`, `SWAP_WARNING_MB`.
+- `--data` defaults to `evals/datasets/`; `evals/datasets/sample/` is the tiny set the tests use.

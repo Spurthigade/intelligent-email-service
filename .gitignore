@@ -18,3 +18,7 @@ client_secret*.json
 # Agent skills (local only)
 .agents/
 skills-lock.json
+
+# Eval runs and local eval settings
+evals/.env
+evals/results/

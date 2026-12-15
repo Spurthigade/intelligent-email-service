@@ -160,3 +160,28 @@ async def test_invalid_response(settings, messages):
 
         with pytest.raises(LLMResponseError):
             await client.chat(messages)
+
+
+@pytest.mark.parametrize(("think", "sent"), [(None, "absent"), (False, False)])
+async def test_think_is_sent_only_when_set(settings, messages, think, sent):
+    payloads = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payloads.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "model": "qwen2.5:7b",
+                "message": {"role": "assistant", "content": "ok"},
+                "done": True,
+                "prompt_eval_count": 1,
+                "eval_count": 1,
+            },
+        )
+
+    async with httpx.AsyncClient(
+        base_url=settings.ollama_base_url, transport=httpx.MockTransport(handler)
+    ) as http_client:
+        await OllamaClient(settings, http_client, think=think).chat(messages)
+
+    assert payloads[0].get("think", "absent") == sent
