@@ -283,3 +283,8 @@ def test_the_eval_dataset_loads_and_has_the_agreed_shape():
     }
     assert {t.name for t in data.topics if t.auto_trash} == {"promotions", "social"}
     assert sum(a.revision is not None for a in data.assistant) == 20
+    assert not [
+        c.id
+        for c in data.classification
+        if c.topic in ("newsletters", "promotions") and c.priority == "high"
+    ]

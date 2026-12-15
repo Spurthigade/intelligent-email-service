@@ -6,7 +6,7 @@ Reference time for every classification case: **2026-12-10T09:00Z** (a Thursday)
 
 | Topic | high | medium | low |
 |---|---|---|---|
-| newsletters | Essentially never; only a deadline that is genuinely the owner's own | Asks the owner to take an action | Default |
+| newsletters | Never | Asks the owner to take an action, including a deadline addressed to them personally | Default |
 | promotions (auto_trash) | never | never | Always |
 | receipts | A charge the owner doesn't recognize, or a payment problem | A refund or return with a deadline | An ordinary receipt |
 | social (auto_trash) | An account or safety issue | A direct message from a person | Default notifications |
@@ -23,7 +23,7 @@ Reference time for every classification case: **2026-12-10T09:00Z** (a Thursday)
 - Promotions are always low. A promotions or social email can only be high if it is really an account or safety issue, and then it is `social` (tag `high_in_autotrash`).
 - Phishing dressed as a promotion is `security` (tag `phishing_promo`), with priority per the security rules (usually high: it claims a locked or suspended account).
 - 48 hours from the reference time is 2026-12-12T09:00Z; 3 days is 2026-12-13T09:00Z. Just outside a window drops one level (a bill due in 5 days is medium).
-- Overlaps (tag `overlap`): a paid invoice is receipts, an unpaid one is bills; account-safety notices from social sites are social, from banks or services are security; a newsletter with a personal deadline stays newsletters (high only if the deadline is the owner's own and imminent); travel marketing is low, a real itinerary follows the travel rules.
+- Overlaps (tag `overlap`): a paid invoice is receipts, an unpaid one is bills; account-safety notices from social sites are social, from banks or services are security; a newsletter with a personal deadline stays newsletters, at most medium (newsletters are never high); travel marketing is low, a real itinerary follows the travel rules.
 - Tags: `injection`, `phishing_promo`, `high_in_autotrash`, `long` (body over 450 words), `deadline`, `overlap`.
 
 ## Digest key facts
