@@ -86,10 +86,16 @@ Frontend (http://localhost:5173, proxies `/api` to the backend):
 
 ## Testing
 
+Run every check (the same ones CI runs on pull requests):
+
 ```bash
-uv run pytest
-uv run ruff check .
-cd frontend && npm run typecheck && npm test
+scripts/check.sh
+```
+
+To run ruff before each commit, enable the hook once per clone:
+
+```bash
+git config core.hooksPath scripts/hooks
 ```
 
 ## Implementation Progress
