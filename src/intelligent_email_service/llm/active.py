@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -13,6 +14,10 @@ from intelligent_email_service.llm.ollama import OllamaClient
 from intelligent_email_service.llm.openai import OpenAIClient
 from intelligent_email_service.models.llm import ChatMessage, LLMResponse
 from intelligent_email_service.models.settings import KeyedProvider, ModelSettings
+
+# Ollama runs one request at a time by default; queueing here keeps queue time
+# out of the request timeout.
+OLLAMA_MAX_IN_FLIGHT = 1
 
 
 @dataclass(frozen=True)
@@ -36,6 +41,7 @@ class ActiveModelClient:
         self.keychain = keychain
         self.http = http
         self.settings = settings
+        self._ollama_turn = asyncio.Semaphore(OLLAMA_MAX_IN_FLIGHT)
 
     async def chat(
         self,
@@ -44,10 +50,16 @@ class ActiveModelClient:
         temperature: float = 0.2,
         response_schema: dict[str, Any] | None = None,
     ) -> LLMResponse:
-        client = await self._client(self.active_model())
-        return await client.chat(
-            messages, temperature=temperature, response_schema=response_schema
-        )
+        active = self.active_model()
+        client = await self._client(active)
+        if active.provider != "ollama":
+            return await client.chat(
+                messages, temperature=temperature, response_schema=response_schema
+            )
+        async with self._ollama_turn:
+            return await client.chat(
+                messages, temperature=temperature, response_schema=response_schema
+            )
 
     async def _client(self, active: ModelSettings) -> LLMClient:
         max_tokens = self.settings.llm_cloud_max_output_tokens
