@@ -14,4 +14,14 @@
 | Calls over the 120s timeout | 2 of 4 | 0 |
 | Sync of 9 Conversations | failed after 121s | ~5–7 min (estimated) |
 
-**Why:** Ollama on this Mac (M3, 16 GB, qwen2.5:7b) can't run calls in parallel, so sending 4 at once saved no time and only caused timeouts. A longer timeout would just hide the problem as Syncs grow.
+**Why:** Ollama ran our 4 calls one after another, so sending 4 at once saved no time and only caused timeouts. A longer timeout would just hide the problem as Syncs grow.
+
+**What we actually know:** the one-at-a-time behaviour comes from Ollama's default setting, not a hardware limit. Running calls in parallel hasn't been tested yet.
+
+| Setting | Where | Value |
+|---|---|---|
+| Calls Ollama runs at once | Ollama server, `OLLAMA_NUM_PARALLEL` (outside the repo) | unset → `0` (auto) → Ollama picked 1 (`n_seq_max = 1` in `~/.ollama/logs`) |
+| Calls the app sends at once | `llm/active.py`, `OLLAMA_MAX_IN_FLIGHT` | 1 |
+| Conversations Sync works on at once | Sync Jobs | 4 |
+
+**Next test (not run):** set `OLLAMA_NUM_PARALLEL=4`, restart Ollama, and rerun the 4-call benchmark. Memory looks fine (extra space for each parallel call is a few hundred MB), but reading the prompt (~35s of each ~45s call) may already use the whole GPU, so parallel calls might just each run slower. If it's faster, raise `OLLAMA_MAX_IN_FLIGHT` to match.
