@@ -3,8 +3,7 @@
     "name": "newsletters",
     "description": "Newsletters, digests and subscribed mailing lists.",
     "priority_rules": {
-      "high": "Essentially never; only a deadline that is genuinely the owner's own.",
-      "medium": "Asks the owner to take an action.",
+      "medium": "Asks the owner to take an action, including a deadline addressed to them personally.",
       "low": "Default."
     }
   },
