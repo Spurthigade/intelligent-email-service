@@ -27,9 +27,7 @@ class KnownConversation(BaseModel):
     latest_received_at: datetime
 
 
-def get_known(
-    db: sqlite3.Connection, conversation_id: str
-) -> KnownConversation | None:
+def get_known(db: sqlite3.Connection, conversation_id: str) -> KnownConversation | None:
     row = db.execute(
         "SELECT trashed, latest_received_at FROM conversations WHERE id = ?",
         (conversation_id,),

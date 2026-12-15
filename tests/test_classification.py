@@ -27,7 +27,10 @@ def service(llm) -> ClassificationService:
 @pytest.fixture
 def first_email(mailbox):
     mailbox.add_email(
-        "c1", "shop@example.com", "Your order", "Paid $20 for order 42",
+        "c1",
+        "shop@example.com",
+        "Your order",
+        "Paid $20 for order 42",
         NOW - timedelta(days=1),
     )
     mailbox.add_email("c1", "me@example.com", "Re: Your order", "Thanks", NOW)
@@ -86,9 +89,7 @@ async def test_invalid_outputs_are_rejected(service, llm, first_email, output):
         await service.classify(email, TOPICS, reference_time=NOW)
 
 
-async def test_retry_feedback_lets_the_model_correct_itself(
-    service, llm, first_email
-):
+async def test_retry_feedback_lets_the_model_correct_itself(service, llm, first_email):
     llm.script(
         CLASSIFICATION_PROMPT_KEY, reply("receipts", "urgent"), reply("other", "high")
     )
@@ -109,9 +110,7 @@ def test_valid_topic_names(name):
     assert Topic(name=name, description="Test").name == name
 
 
-@pytest.mark.parametrize(
-    "name", ["", "Receipts", "two words", "2fa", "bad!", "a" * 51]
-)
+@pytest.mark.parametrize("name", ["", "Receipts", "two words", "2fa", "bad!", "a" * 51])
 def test_invalid_topic_names(name):
     with pytest.raises(ValidationError):
         Topic(name=name, description="Test")

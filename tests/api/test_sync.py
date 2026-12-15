@@ -45,9 +45,7 @@ def test_no_sync_job_before_the_first_sync(client):
     assert response.json() is None
 
 
-def test_sync_classifies_new_conversations_and_reports_counts(
-    client, mailbox, llm
-):
+def test_sync_classifies_new_conversations_and_reports_counts(client, mailbox, llm):
     mailbox.add_email("c1", "shop@example.com", "Order", "Paid", NOW - timedelta(1))
     mailbox.add_email("c2", "news@example.com", "Weekly", "News", NOW - timedelta(2))
     classify_as(llm, "receipts")
@@ -59,7 +57,10 @@ def test_sync_classifies_new_conversations_and_reports_counts(
     job = wait_for_sync(client)
     assert job["status"] == "succeeded"
     assert (job["fetched"], job["classified"], job["failed"], job["trashed"]) == (
-        2, 2, 0, 0,
+        2,
+        2,
+        0,
+        0,
     )
     counts = {t["name"]: t["conversation_count"] for t in client.get("/topics").json()}
     assert counts["receipts"] == 2
@@ -119,8 +120,12 @@ def test_new_conversation_is_classified_on_its_first_email_even_outside_the_wind
 ):
     classify_as(llm, "receipts", "medium")
     mailbox.add_email(
-        "c1", "me@example.com", "Invoice?", "Old self-sent question",
-        NOW - timedelta(days=10), to=["shop@example.com"],
+        "c1",
+        "me@example.com",
+        "Invoice?",
+        "Old self-sent question",
+        NOW - timedelta(days=10),
+        to=["shop@example.com"],
     )
     mailbox.add_email("c1", "shop@example.com", "Re: Invoice?", "Reply", NOW)
 
@@ -133,15 +138,15 @@ def test_new_conversation_is_classified_on_its_first_email_even_outside_the_wind
     assert "Reply" not in messages[-1].content
     [row] = client.get("/topics/receipts/conversations").json()
     assert (row["priority"], row["first_sender"], row["subject"]) == (
-        "medium", "me@example.com", "Invoice?",
+        "medium",
+        "me@example.com",
+        "Invoice?",
     )
     assert row["email_count"] == 2
     assert row["classification_failed"] is False
 
 
-def test_known_conversation_only_has_its_metadata_updated(
-    client, mailbox, llm, clock
-):
+def test_known_conversation_only_has_its_metadata_updated(client, mailbox, llm, clock):
     classify_as(llm, "receipts", "low")
     mailbox.add_email("c1", "shop@example.com", "Order", "Paid", NOW - timedelta(1))
     client.post("/sync")
@@ -339,6 +344,8 @@ def test_conversation_deleted_during_sync_is_skipped(deps, mailbox, llm):
         job = wait_for_sync(client)
 
         assert (job["status"], job["fetched"], job["classified"]) == (
-            "succeeded", 1, 1,
+            "succeeded",
+            1,
+            1,
         )
         assert conversation_ids(client, "other") == {"c1"}

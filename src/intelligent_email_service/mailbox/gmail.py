@@ -112,9 +112,7 @@ class GmailMailbox:
         reply = _build_reply(_headers(latest), body, recipients)
         raw = base64.urlsafe_b64encode(reply.as_bytes()).decode()
         payload = {"raw": raw, "threadId": conversation_id}
-        await self._request(
-            "POST", "/messages/send", MESSAGES_SEND_UNITS, json=payload
-        )
+        await self._request("POST", "/messages/send", MESSAGES_SEND_UNITS, json=payload)
 
     async def mark_read(self, conversation_id: str) -> None:
         await self._request(

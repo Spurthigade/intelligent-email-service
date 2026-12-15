@@ -13,6 +13,7 @@ class LLMTimeoutError(LLMError):
 class LLMResponseError(LLMError):
     """The LLM provider returned an invalid response."""
 
+
 class LLMStructuredOutputError(LLMError):
     """The generated content failed output validation."""
 

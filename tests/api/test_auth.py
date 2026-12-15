@@ -116,9 +116,7 @@ async def test_access_token_is_kept_in_memory_and_refreshed_when_expired(
     assert google.refreshes == 1
 
 
-async def test_gmail_rejecting_the_access_token_forces_a_refresh(
-    client, google, auth
-):
+async def test_gmail_rejecting_the_access_token_forces_a_refresh(client, google, auth):
     sign_in(client, google)
     first = await auth.access_token()
 
@@ -186,9 +184,7 @@ async def test_access_token_requires_sign_in(auth):
         await auth.access_token()
 
 
-def test_login_explains_when_the_google_client_file_is_missing(
-    deps, keychain, clock
-):
+def test_login_explains_when_the_google_client_file_is_missing(deps, keychain, clock):
     deps.auth = AuthSession(keychain, None, redirect_uri=REDIRECT_URI, clock=clock)
     with TestClient(create_app(deps)) as client:
         response = client.get("/auth/login", follow_redirects=False)

@@ -63,9 +63,7 @@ def http(requests) -> ProviderHttpClients:
 
 @pytest.fixture
 def keys() -> InMemoryKeychain:
-    return InMemoryKeychain(
-        {"anthropic-api-key": "sk-ant", "openai-api-key": "sk-oai"}
-    )
+    return InMemoryKeychain({"anthropic-api-key": "sk-ant", "openai-api-key": "sk-oai"})
 
 
 @pytest.mark.parametrize(
