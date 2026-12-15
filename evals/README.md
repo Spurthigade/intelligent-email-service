@@ -13,6 +13,12 @@ uv run python -m evals.run --run-id round1 --suites digest --repeats 2 \
 uv run python -m evals.run --run-id round1 --suites assistant \
   --models ollama:qwen3.5:9b,ollama:gemma4:12b,ollama:granite4.2:8b,ollama:qwen2.5:7b
 
+# Concurrency load run (finalists only, its own run id)
+launchctl setenv OLLAMA_NUM_PARALLEL 8   # then quit and reopen the Ollama app
+uv run python -m evals.run --run-id load1 --suites classification,digest \
+  --concurrency 1,2,4,8 --models ollama:<classifier>,ollama:<assistant>
+launchctl unsetenv OLLAMA_NUM_PARALLEL   # afterwards; restart Ollama again
+
 # Rebuild the report from stored results
 uv run python -m evals.run --run-id round1 --report-only
 ```

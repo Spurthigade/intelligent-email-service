@@ -24,6 +24,8 @@ class ResultRow(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
     retries: int = 0
+    started_at: float | None = None
+    finished_at: float | None = None
 
     @property
     def key(self) -> str:

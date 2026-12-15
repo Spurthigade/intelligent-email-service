@@ -237,6 +237,25 @@ def runtime_scores(rows: list[ResultRow], cases: int) -> dict[str, float | None]
     }
 
 
+def load_scores(rows: list[ResultRow], emails: int) -> dict[str, float | None]:
+    """Throughput over wall-clock time from the first request sent to the last done."""
+    timed = [r for r in rows if r.started_at is not None and r.finished_at is not None]
+    wall = (
+        max(r.finished_at for r in timed) - min(r.started_at for r in timed)
+        if timed
+        else 0
+    )
+    latencies = sorted(r.latency_ms for r in rows)
+    return {
+        "emails_per_minute": _ratio(emails, wall / 60),
+        "wall_seconds": wall,
+        "request_p50_ms": _percentile(latencies, 50),
+        "request_p95_ms": _percentile(latencies, 95),
+        "errors": sum(r.error is not None for r in rows),
+        "timeouts": sum((r.error or "").startswith("LLMTimeoutError") for r in rows),
+    }
+
+
 def spread(values: list[float | None]) -> dict[str, float] | None:
     present = [v for v in values if v is not None]
     if not present:

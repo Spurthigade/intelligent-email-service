@@ -18,7 +18,7 @@ from evals.datasets import load_dataset
 from evals.judge import judged_metrics
 from evals.report import build_report
 from evals.results import ResultStore
-from evals.runner import ModelClients, ModelSpec, parse_model, run_model
+from evals.runner import ModelClients, ModelSpec, parse_model, run_load, run_model
 from evals.system import loaded_model_mb, model_exists, swap_used_mb, unload
 from evals.systemone import SystemOneClient
 from intelligent_email_service.config import Settings
@@ -82,22 +82,40 @@ async def _run(specs: list[ModelSpec], dataset, store: ResultStore, args) -> Non
             async with httpx.AsyncClient(
                 base_url=spec.base_url or settings.ollama_base_url, timeout=timeout
             ) as http:
-                probe = await run_model(
-                    spec,
-                    _clients(spec, http, settings),
-                    dataset,
-                    store,
-                    suites=args.suites,
-                    repeats=args.repeats,
-                    variant_filter=lambda v: not args.variants or v in args.variants,
-                )
+                clients = _clients(spec, http, settings)
+                if args.concurrency:
+                    probes = await run_load(
+                        spec,
+                        clients,
+                        dataset,
+                        store,
+                        suites=args.suites,
+                        levels=args.concurrency,
+                        emails=args.load_emails,
+                    )
+                else:
+                    probes = [
+                        await run_model(
+                            spec,
+                            clients,
+                            dataset,
+                            store,
+                            suites=args.suites,
+                            repeats=args.repeats,
+                            variant_filter=lambda v: (
+                                not args.variants or v in args.variants
+                            ),
+                        )
+                    ]
             if spec.base_url is None:
                 size, vram = await loaded_model_mb(ollama, spec.model)
-                probe = probe.model_copy(
-                    update={"model_size_mb": size, "model_vram_mb": vram}
-                )
+                probes = [
+                    p.model_copy(update={"model_size_mb": size, "model_vram_mb": vram})
+                    for p in probes
+                ]
                 await unload(ollama, spec.model)
-            store.add_probe(probe)
+            for probe in probes:
+                store.add_probe(probe)
 
 
 def _clients(
@@ -130,12 +148,26 @@ def _parse_args() -> argparse.Namespace:
         default=set(),
         help="only these variants, e.g. batch1-global,chunk5",
     )
+    parser.add_argument(
+        "--concurrency",
+        type=lambda s: sorted({int(n) for n in s.split(",")}),
+        default=[],
+        help="load run: requests at once per level, e.g. 1,2,4,8",
+    )
+    parser.add_argument("--load-emails", type=int, default=40)
     parser.add_argument("--run-id")
     parser.add_argument("--data", type=Path, default=EVALS_DIR / "datasets")
     parser.add_argument("--report-only", action="store_true")
     args = parser.parse_args()
     if unknown := set(args.suites) - set(SUITES):
         parser.error(f"unknown suites: {', '.join(sorted(unknown))}")
+    if args.concurrency and (args.repeats != 1 or args.variants):
+        parser.error("--concurrency picks its own workloads; drop --repeats/--variants")
+    if args.concurrency:
+        log.warning(
+            "Start Ollama with OLLAMA_NUM_PARALLEL >= %d, or requests just queue.",
+            max(args.concurrency),
+        )
     if args.report_only and not args.run_id:
         parser.error("--report-only needs --run-id")
     if not args.report_only and not args.models:
