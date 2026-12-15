@@ -7,6 +7,7 @@ from evals.metrics import (
     calibration_scores,
     classification_scores,
     digest_scores,
+    load_scores,
     predictions,
     runtime_scores,
     spread,
@@ -14,6 +15,7 @@ from evals.metrics import (
 from evals.results import ModelProbe, ResultRow
 
 JUDGE_PLACEHOLDER = "<!-- judge-eval -->"
+LOAD_MARK = "@c"
 
 CLASSIFICATION_COLUMNS = [
     ("topic acc", "topic_accuracy", "pct"),
@@ -71,14 +73,15 @@ def build_report(
     out += _classification(dataset, _groups(rows, "classification"))
     out += _digest(dataset, _groups(rows, "digest"))
     out += _assistant(dataset, _groups(rows, "assistant"), judged or {})
-    out += _memory(probes)
+    out += _memory([p for p in probes if LOAD_MARK not in p.model])
+    out += _concurrency(dataset, rows, probes)
     return "\n".join(out) + "\n"
 
 
 def _groups(rows: list[ResultRow], suite: str) -> Groups:
     groups: Groups = defaultdict(lambda: defaultdict(list))
     for row in rows:
-        if row.suite == suite:
+        if row.suite == suite and LOAD_MARK not in row.variant:
             groups[(row.model, row.variant)][row.repeat].append(row)
     return groups
 
@@ -228,6 +231,81 @@ def _judged(judged: dict[tuple[str, str], dict[str, Any]]) -> list[str]:
             *(_fmt(rates.get(c), "pct") for c in checks),
         ]
         out.append(f"| {model} | {variant} | " + " | ".join(cells) + " |")
+    return out
+
+
+def _concurrency(
+    dataset: Dataset, rows: list[ResultRow], probes: list[ModelProbe]
+) -> list[str]:
+    load = [r for r in rows if LOAD_MARK in r.variant]
+    if not load:
+        return []
+    groups: dict[tuple[str, str, str, int], list[ResultRow]] = defaultdict(list)
+    for row in load:
+        base, level = row.variant.split(LOAD_MARK)
+        groups[(row.model, row.suite, base, int(level))].append(row)
+    probe = {p.model: p for p in probes}
+    out = [
+        "",
+        "## Concurrency",
+        "",
+        "Requests sent at once per level; Ollama runs them in parallel only up "
+        "to its OLLAMA_NUM_PARALLEL. Quality is on the same emails at each level.",
+        "",
+        "| model | workload | at once | emails/min | speedup | request p50 s | "
+        "request p95 s | errors | timeouts | quality | peak used MB | "
+        "swap before → after MB |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for (model, suite, base, level), group in sorted(groups.items()):
+        ids = {i for r in group for i in r.case_ids}
+        emails = len(ids)
+        scores = load_scores(group, emails)
+        single = groups.get((model, suite, base, 1))
+        baseline = load_scores(single, emails)["emails_per_minute"] if single else 0
+        speedup = scores["emails_per_minute"] / baseline if baseline else None
+        sliced = dataset.model_copy(
+            update={
+                "classification": [c for c in dataset.classification if c.id in ids],
+                "digest": [
+                    c for c in dataset.digest if any(e.id in ids for e in c.emails)
+                ],
+            }
+        )
+        preds = predictions(group)
+        if suite == "classification":
+            q = classification_scores(sliced, preds)
+            quality = (
+                f"topic {_fmt(q['topic_accuracy'], 'pct')}, "
+                f"priority {_fmt(q['priority_accuracy'], 'pct')}"
+            )
+        else:
+            quality = (
+                f"facts {_fmt(digest_scores(sliced, preds)['key_fact_recall'], 'pct')}"
+            )
+        p = probe.get(f"{model}{LOAD_MARK}{level}")
+        memory = (
+            [
+                _fmt(p.peak_used_mb, "int"),
+                f"{_fmt(p.swap_before_mb, 'int')} → {_fmt(p.swap_after_mb, 'int')}",
+            ]
+            if p
+            else ["–", "–"]
+        )
+        cells = [
+            model,
+            base,
+            str(level),
+            _fmt(scores["emails_per_minute"], "num"),
+            f"{speedup:.2f}x" if speedup else "–",
+            _fmt(scores["request_p50_ms"], "sec"),
+            _fmt(scores["request_p95_ms"], "sec"),
+            str(scores["errors"]),
+            str(scores["timeouts"]),
+            quality,
+            *memory,
+        ]
+        out.append("| " + " | ".join(cells) + " |")
     return out
 
 

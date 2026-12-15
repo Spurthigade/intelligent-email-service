@@ -1,6 +1,8 @@
+import asyncio
 import logging
+import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from evals.datasets import Dataset
@@ -92,6 +94,73 @@ async def run_model(
     )
 
 
+LOAD_WORKLOADS: dict[tuple[Kind, Suite], str] = {
+    ("ollama", "classification"): "batch1-global",
+    ("systemone", "classification"): "decision-global",
+    ("ollama", "digest"): "chunk5",
+}
+
+
+def load_variant(base: str, level: int) -> str:
+    return f"{base}@c{level}"
+
+
+def load_dataset_slice(dataset: Dataset, emails: int) -> Dataset:
+    """The first `emails` classification cases, and digest cases up to `emails`."""
+    digest, count = [], 0
+    for case in dataset.digest:
+        if count >= emails:
+            break
+        digest.append(case)
+        count += len(case.emails)
+    return dataset.model_copy(
+        update={"classification": dataset.classification[:emails], "digest": digest}
+    )
+
+
+async def run_load(
+    spec: ModelSpec,
+    clients: ModelClients,
+    dataset: Dataset,
+    store: ResultStore,
+    *,
+    suites: list[Suite],
+    levels: list[int],
+    emails: int,
+) -> list[ModelProbe]:
+    """Sends up to N requests at once for each level; one probe per level.
+
+    Ollama only runs them in parallel up to its own OLLAMA_NUM_PARALLEL.
+    """
+    data = load_dataset_slice(dataset, emails)
+    workloads = [
+        (suite, LOAD_WORKLOADS[(spec.kind, suite)])
+        for suite in suites
+        if (spec.kind, suite) in LOAD_WORKLOADS
+    ]
+    if workloads:
+        suite, base = workloads[0]
+        await _units(clients, data, suite, base)[0].run()
+    probes = []
+    for level in levels:
+        probe = ModelProbe(
+            model=load_variant(spec.name, level), swap_before_mb=swap_used_mb()
+        )
+        async with PeakMemory() as peak:
+            for suite, base in workloads:
+                units = [
+                    replace(u, variant=load_variant(base, level))
+                    for u in _units(clients, data, suite, base)
+                ]
+                await _run_units(spec, units, store, 0, concurrency=level)
+        probes.append(
+            probe.model_copy(
+                update={"swap_after_mb": swap_used_mb(), "peak_used_mb": peak.peak_mb}
+            )
+        )
+    return probes
+
+
 def _units(
     clients: ModelClients, dataset: Dataset, suite: Suite, variant: str
 ) -> list[Unit]:
@@ -102,7 +171,11 @@ def _units(
 
 
 async def _run_units(
-    spec: ModelSpec, units: list[Unit], store: ResultStore, repeat: int
+    spec: ModelSpec,
+    units: list[Unit],
+    store: ResultStore,
+    repeat: int,
+    concurrency: int = 1,
 ) -> None:
     pending = [
         u
@@ -120,10 +193,35 @@ async def _run_units(
         repeat,
         len(pending),
     )
-    for index, unit in enumerate(pending, 1):
-        row = await unit.run()
+    turn = asyncio.Semaphore(concurrency)
+    done = 0
+
+    async def one(unit: Unit) -> None:
+        nonlocal done
+        async with turn:
+            started = time.time()
+            row = await unit.run()
+            finished = time.time()
         if row.error and row.error.startswith(LLMConnectionError.__name__):
             raise RuntimeError(f"{spec.name} is unreachable: {row.error}")
-        store.add(row.model_copy(update={"model": spec.name, "repeat": repeat}))
-        if index % 10 == 0 or index == len(pending):
-            log.info("  %d/%d", index, len(pending))
+        store.add(
+            row.model_copy(
+                update={
+                    "model": spec.name,
+                    "variant": unit.variant,
+                    "repeat": repeat,
+                    "started_at": started,
+                    "finished_at": finished,
+                }
+            )
+        )
+        done += 1
+        if done % 10 == 0 or done == len(pending):
+            log.info("  %d/%d", done, len(pending))
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            for unit in pending:
+                group.create_task(one(unit))
+    except* RuntimeError as errors:
+        raise errors.exceptions[0] from None
