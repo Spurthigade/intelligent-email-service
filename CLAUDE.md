@@ -1,25 +1,9 @@
-# Project Overview
-
-Intelligent email processing system that classifies emails,
-assigns priorities, summarizes threads, extracts action items,
-and generates suggested replies using LLMs.
-
-<!-- ## Conventions
-
-- For Python conventions, see docs/PYTHON.md.
-- For TypeScript conventions, see docs/TYPESCRIPT.md.
-- For React conventions, see docs/REACT.md.
-- Read the relevant convention files before making changes. -->
-
 ## General Rules
 
-- Keep solutions simple and maintainable.
 - Avoid premature abstractions and unnecessary dependencies.
 - Keep business logic separate from infrastructure.
-- Do not modify unrelated code.
 - Add tests for new functionality and bug fixes.
-- Run relevant tests and checks before completing a task.
-- Report any failed or skipped verification.
+- Before finishing, run `scripts/check.sh` and report anything that failed or was skipped.
 - Do not bloat the files with comments
 
 ## Plan Mode
