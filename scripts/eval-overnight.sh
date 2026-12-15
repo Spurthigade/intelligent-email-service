@@ -10,9 +10,9 @@ ATTEMPTS=${ATTEMPTS:-3}
 OPENJEV=alanhuangya/OpenJev-1.7B
 OPENJEV_URL=http://127.0.0.1:8009
 CLASSIFIERS=(
-  ollama:qwen3.5:4b ollama:granite4.2:3b ollama:qwen2.5:7b
+  ollama:qwen3.5:4b ollama:granite4.2:3b ollama:qwen2.5:7b ollama:frontierinfra/jebadiah:4b
   systemone:laya systemone:tev1:0.8b systemone:tev1 systemone:nimble
-  systemone:frontierinfra/jebadiah:4b "systemone:$OPENJEV@$OPENJEV_URL"
+  "systemone:$OPENJEV@$OPENJEV_URL"
 )
 ASSISTANTS=(ollama:qwen3.5:9b ollama:gemma4:12b ollama:granite4.2:8b ollama:qwen2.5:7b)
 
