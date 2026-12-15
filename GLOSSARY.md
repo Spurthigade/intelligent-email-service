@@ -47,7 +47,17 @@ The range of Emails a Sync pulls, by received time: the last 3 days on the first
 ## Cleanup
 
 **Auto-Trash**
-A setting on a Topic, off by default. During a Sync, Conversations classified into an Auto-Trash Topic are moved to Gmail Trash. Changing it affects only Conversations synced afterwards. Trash is never permanent deletion.
+A setting on a Topic, off by default. During a Sync, Conversations classified into an Auto-Trash Topic are moved to Gmail Trash, unless their Priority is High. Changing it affects only Conversations synced afterwards. Trash is never permanent deletion.
 
 **Trash Digest**
 A record produced by a Sync Job that trashed anything. It has one concise entry per trashed Email with the key facts, never the full content. Deleting a Trash Digest removes only the app's record.
+
+## Models
+
+**Classifier Model**
+The model that assigns Classifications. It picks a Topic and a Priority; it never writes text.
+_Avoid_: triage model
+
+**Assistant Model**
+The model that writes text: Trash Digest entries, Conversation summaries, suggested replies and draft revisions.
+_Avoid_: triage model, digest model

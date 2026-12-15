@@ -35,10 +35,12 @@ class OllamaClient:
         settings: Settings,
         http_client: httpx.AsyncClient,
         model: str | None = None,
+        think: bool | None = None,
     ) -> None:
         self.settings = settings
         self.http_client = http_client
         self.model = model or settings.ollama_model
+        self.think = think
 
     async def chat(
         self,
@@ -60,6 +62,8 @@ class OllamaClient:
         }
         if response_schema is not None:
             payload["format"] = response_schema
+        if self.think is not None:
+            payload["think"] = self.think
 
         start_time = time.perf_counter()
 
