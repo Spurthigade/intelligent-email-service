@@ -41,7 +41,10 @@ class OllamaClient:
         self.model = model or settings.ollama_model
 
     async def chat(
-        self, messages: list[ChatMessage], *, temperature: float = 0.2,
+        self,
+        messages: list[ChatMessage],
+        *,
+        temperature: float = 0.2,
         response_schema: dict[str, Any] | None = None,
     ) -> LLMResponse:
 

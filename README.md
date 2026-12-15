@@ -76,7 +76,10 @@ Backend (http://127.0.0.1:8000, SQLite database in `data/app.sqlite3`):
 
     cp .env.example .env
     uv sync
-    uv run intelligent-email-service
+    mkdir -p data && uv run intelligent-email-service 2>&1 | tee data/backend.log
+
+`tee` keeps a copy of the log in `data/backend.log` (git-ignored), so a coding
+agent can read it instead of you pasting it.
 
 Frontend (http://localhost:5173, proxies `/api` to the backend):
 
@@ -86,10 +89,16 @@ Frontend (http://localhost:5173, proxies `/api` to the backend):
 
 ## Testing
 
+Run every check (the same ones CI runs on pull requests):
+
 ```bash
-uv run pytest
-uv run ruff check .
-cd frontend && npm run typecheck && npm test
+scripts/check.sh
+```
+
+To run ruff before each commit, enable the hook once per clone:
+
+```bash
+git config core.hooksPath scripts/hooks
 ```
 
 ## Implementation Progress

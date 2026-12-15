@@ -110,9 +110,7 @@ class FakeMailbox:
         return self.address
 
     def _stored(self, conversation_id: str) -> list[_StoredEmail]:
-        stored = [
-            s for s in self._emails if s.email.conversation_id == conversation_id
-        ]
+        stored = [s for s in self._emails if s.email.conversation_id == conversation_id]
         if not stored:
             raise ConversationNotFoundError(conversation_id)
         return stored

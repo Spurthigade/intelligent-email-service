@@ -19,9 +19,7 @@ def summarize_as(llm, *summaries: str) -> None:
     )
 
 
-def test_conversation_in_auto_trash_topic_is_trashed_during_sync(
-    client, mailbox, llm
-):
+def test_conversation_in_auto_trash_topic_is_trashed_during_sync(client, mailbox, llm):
     auto_trash(client, "promotions")
     classify_as(llm, "promotions", "low")
     summarize_as(llm, "A sale.")

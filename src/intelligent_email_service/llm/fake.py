@@ -22,9 +22,7 @@ class FakeLLMClient:
     ) -> LLMResponse:
         self.calls.append(messages)
         system = messages[0].content
-        replies = next(
-            (r for key, r in self._scripts.items() if key in system), None
-        )
+        replies = next((r for key, r in self._scripts.items() if key in system), None)
         if not replies:
             raise AssertionError(f"No scripted reply for prompt: {system[:80]!r}")
         reply = replies.pop(0) if len(replies) > 1 else replies[0]

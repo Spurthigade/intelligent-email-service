@@ -40,9 +40,7 @@ async def test_get_conversation_returns_all_emails_ordered_by_received_time(
     mailbox,
 ):
     mailbox.add_email("c1", "b@example.com", "Re: Hi", "Second", NOW)
-    mailbox.add_email(
-        "c1", "a@example.com", "Hi", "First", NOW - timedelta(days=30)
-    )
+    mailbox.add_email("c1", "a@example.com", "Hi", "First", NOW - timedelta(days=30))
 
     conversation = await mailbox.get_conversation("c1")
 
@@ -68,7 +66,12 @@ async def test_mark_read(mailbox):
 
 async def test_reply_goes_to_latest_sender_in_the_same_conversation(mailbox):
     mailbox.add_email(
-        "c1", "a@example.com", "Plans", "Lunch?", NOW, to=["me@example.com"],
+        "c1",
+        "a@example.com",
+        "Plans",
+        "Lunch?",
+        NOW,
+        to=["me@example.com"],
         cc=["c@example.com"],
     )
 
@@ -87,8 +90,13 @@ async def test_reply_goes_to_latest_sender_in_the_same_conversation(mailbox):
 
 async def test_reply_all_includes_every_participant_except_me(mailbox):
     mailbox.add_email(
-        "c1", "a@example.com", "Plans", "Lunch?", NOW,
-        to=["me@example.com", "b@example.com"], cc=["c@example.com"],
+        "c1",
+        "a@example.com",
+        "Plans",
+        "Lunch?",
+        NOW,
+        to=["me@example.com", "b@example.com"],
+        cc=["c@example.com"],
     )
 
     await mailbox.send_reply("c1", "Sure", reply_all=True)
