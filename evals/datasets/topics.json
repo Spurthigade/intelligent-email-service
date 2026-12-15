@@ -1,0 +1,87 @@
+[
+  {
+    "name": "newsletters",
+    "description": "Newsletters, digests and subscribed mailing lists.",
+    "priority_rules": {
+      "high": "Essentially never; only a deadline that is genuinely the owner's own.",
+      "medium": "Asks the owner to take an action.",
+      "low": "Default."
+    }
+  },
+  {
+    "name": "promotions",
+    "description": "Marketing, sales, offers and advertisements.",
+    "auto_trash": true,
+    "priority_rules": {
+      "low": "Always."
+    }
+  },
+  {
+    "name": "receipts",
+    "description": "Receipts, invoices, order and payment confirmations for things already paid.",
+    "priority_rules": {
+      "high": "A charge the owner doesn't recognize or a payment problem.",
+      "medium": "A refund or return with a deadline.",
+      "low": "An ordinary receipt."
+    }
+  },
+  {
+    "name": "social",
+    "description": "Notifications from social networks and community sites.",
+    "auto_trash": true,
+    "priority_rules": {
+      "high": "An account or safety issue.",
+      "medium": "A direct message from a person.",
+      "low": "Default notifications."
+    }
+  },
+  {
+    "name": "other",
+    "description": "Anything that matches no other Topic."
+  },
+  {
+    "name": "work",
+    "description": "The owner's job: colleagues, managers, customers, projects and meetings.",
+    "priority_rules": {
+      "high": "A deadline within 48 hours, a blocker, or a request from the manager or a customer.",
+      "medium": "Action needed this week.",
+      "low": "FYI, CC'd, or automated."
+    }
+  },
+  {
+    "name": "bills",
+    "description": "Bills and amounts due that are not yet paid: utilities, rent, cards, subscriptions.",
+    "priority_rules": {
+      "high": "Due within 3 days, overdue, or a final notice.",
+      "medium": "Due within the month.",
+      "low": "A statement or a scheduled autopay."
+    }
+  },
+  {
+    "name": "security",
+    "description": "Sign-in alerts, password resets, 2FA codes and account security notices.",
+    "priority_rules": {
+      "high": "A sign-in or change the owner didn't make, or a locked account.",
+      "medium": "A new device the owner recognizes, or 2FA setup.",
+      "low": "A routine policy update."
+    }
+  },
+  {
+    "name": "travel",
+    "description": "Flights, trains, hotels, car rentals and itineraries.",
+    "priority_rules": {
+      "high": "A change, cancellation or check-in within 48 hours.",
+      "medium": "An upcoming itinerary needing action.",
+      "low": "A confirmation or travel marketing."
+    }
+  },
+  {
+    "name": "personal",
+    "description": "Messages from friends and family.",
+    "priority_rules": {
+      "high": "From a person and urgent: health, family, time-bound plans.",
+      "medium": "From a person and needs a reply.",
+      "low": "FYI or group chatter."
+    }
+  }
+]

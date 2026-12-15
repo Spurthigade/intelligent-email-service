@@ -272,3 +272,14 @@ def test_a_systemone_model_can_name_its_own_server():
 
     assert spec.model == "alanhuangya/OpenJev-1.7B"
     assert spec.base_url == "http://localhost:8009"
+
+
+def test_the_eval_dataset_loads_and_has_the_agreed_shape():
+    data = load_dataset(SAMPLE.parent)
+
+    assert len(data.classification) == 150
+    assert {c.reference_time for c in data.classification} == {
+        data.classification[0].reference_time
+    }
+    assert {t.name for t in data.topics if t.auto_trash} == {"promotions", "social"}
+    assert sum(a.revision is not None for a in data.assistant) == 20
