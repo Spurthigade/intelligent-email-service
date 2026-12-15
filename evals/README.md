@@ -25,3 +25,4 @@ uv run python -m evals.run --run-id round1 --report-only
 - Close other apps first: the run warns when swap is already in use.
 - Optional settings go in `evals/.env` with the `EVAL_` prefix: `OLLAMA_BASE_URL`, `CONTEXT_WINDOW`, `MAX_OUTPUT_TOKENS`, `TIMEOUT_SECONDS`, `SWAP_WARNING_MB`.
 - `--data` defaults to `evals/datasets/`; `evals/datasets/sample/` is the tiny set the tests use.
+- Assistant quality: type `/judge-eval <run-id>` in Claude Code (skill in `.claude/skills/judge-eval/`). Claude judges the first repeat blind with `python -m evals.judge`, and `--report-only` then adds the judge metrics to the report.

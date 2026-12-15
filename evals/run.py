@@ -15,6 +15,7 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from evals.datasets import load_dataset
+from evals.judge import judged_metrics
 from evals.report import build_report
 from evals.results import ResultStore
 from evals.runner import ModelClients, ModelSpec, parse_model, run_model
@@ -51,7 +52,13 @@ def main() -> None:
     if not args.report_only:
         specs = [parse_model(m) for m in args.models.split(",") if m]
         asyncio.run(_run(specs, dataset, store, args))
-    report = build_report(run_id, dataset, store.rows(), store.probes())
+    report = build_report(
+        run_id,
+        dataset,
+        store.rows(),
+        store.probes(),
+        judged_metrics(store.directory),
+    )
     path = store.directory / "report.md"
     path.write_text(report)
     log.info("Report: %s", path)

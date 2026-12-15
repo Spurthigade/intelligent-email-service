@@ -57,6 +57,7 @@ def build_report(
     dataset: Dataset,
     rows: list[ResultRow],
     probes: list[ModelProbe],
+    judged: dict[tuple[str, str], dict[str, Any]] | None = None,
 ) -> str:
     out = [
         f"# Eval report: {run_id}",
@@ -69,7 +70,7 @@ def build_report(
     ]
     out += _classification(dataset, _groups(rows, "classification"))
     out += _digest(dataset, _groups(rows, "digest"))
-    out += _assistant(dataset, _groups(rows, "assistant"))
+    out += _assistant(dataset, _groups(rows, "assistant"), judged or {})
     out += _memory(probes)
     return "\n".join(out) + "\n"
 
@@ -178,7 +179,9 @@ def _digest(dataset: Dataset, groups: Groups) -> list[str]:
     return out
 
 
-def _assistant(dataset: Dataset, groups: Groups) -> list[str]:
+def _assistant(
+    dataset: Dataset, groups: Groups, judged: dict[tuple[str, str], dict[str, Any]]
+) -> list[str]:
     if not groups:
         return []
     sizes = {
@@ -193,14 +196,39 @@ def _assistant(dataset: Dataset, groups: Groups) -> list[str]:
         "",
         "## Assistant",
         "",
-        "Quality metrics come from the judge: run `/judge-eval` for this run.",
-        "",
-        JUDGE_PLACEHOLDER,
+        *(_judged(judged) if judged else [JUDGE_PLACEHOLDER]),
         "",
         "### Runtime",
         "",
         *_table(scores, RUNTIME_COLUMNS),
     ]
+
+
+def _judged(judged: dict[tuple[str, str], dict[str, Any]]) -> list[str]:
+    """Judge and code checks as pass rates; `hallucination` is a failure rate."""
+    checks = sorted(
+        {k for m in judged.values() for k in m["rates"]} - {"unjudged", "hallucination"}
+    )
+    out = [
+        "Judged blind by Claude on the first repeat; checks are pass rates.",
+        "",
+        "| model | variant | judged | hallucination | open items recall | "
+        + " | ".join(checks)
+        + " |",
+        "|---|---|---|---|---|" + "---|" * len(checks),
+    ]
+    for (model, variant), m in judged.items():
+        rates, counts = m["rates"], m["counts"]
+        judged_count = counts.get("hallucination", 0)
+        total = judged_count + counts.get("unjudged", 0)
+        cells = [
+            f"{judged_count}/{total}",
+            _fmt(rates.get("hallucination"), "pct"),
+            _fmt(m["open_item_recall"], "pct"),
+            *(_fmt(rates.get(c), "pct") for c in checks),
+        ]
+        out.append(f"| {model} | {variant} | " + " | ".join(cells) + " |")
+    return out
 
 
 def _memory(probes: list[ModelProbe]) -> list[str]:
