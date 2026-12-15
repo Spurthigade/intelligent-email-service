@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import httpx
@@ -120,3 +121,30 @@ async def test_missing_api_key_is_an_authentication_error(http, requests):
     with pytest.raises(LLMAuthenticationError):
         await client.chat(MESSAGES)
     assert requests == []
+
+
+async def test_ollama_calls_wait_their_turn_instead_of_queueing_inside_ollama(keys):
+    in_flight, most_in_flight = 0, 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal in_flight, most_in_flight
+        in_flight += 1
+        most_in_flight = max(most_in_flight, in_flight)
+        await asyncio.sleep(0.01)
+        in_flight -= 1
+        return httpx.Response(200, json=CANNED["/api/chat"])
+
+    ollama = httpx.AsyncClient(
+        base_url="http://ollama", transport=httpx.MockTransport(handler)
+    )
+    unused = httpx.AsyncClient()
+    llm = ActiveModelClient(
+        lambda: ModelSettings(provider="ollama", model="llama3.1:8b"),
+        keys,
+        ProviderHttpClients(ollama=ollama, anthropic=unused, openai=unused),
+        Settings(),
+    )
+
+    await asyncio.gather(*(llm.chat(MESSAGES) for _ in range(4)))
+
+    assert most_in_flight == 1
