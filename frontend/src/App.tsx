@@ -15,10 +15,13 @@ import type { View } from "./view";
 export function App() {
   const { state, reload } = useTopics();
   const auth = useAuth();
-  const sync = useSyncJob((job) => {
-    void reload();
-    if (job.status === "failed") void auth.refresh();
-  });
+  const sync = useSyncJob(
+    (job) => {
+      void reload();
+      if (job.status === "failed") void auth.refresh();
+    },
+    () => void reload(),
+  );
   const [selected, setSelected] = useState<View | null>(null);
   const [adding, setAdding] = useState(false);
   const topics = state.status === "loaded" ? state.topics : [];
