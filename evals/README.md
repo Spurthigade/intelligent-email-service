@@ -12,9 +12,9 @@ uv run python -m evals.run --run-id round2 --suites classification --repeats 2 \
   --models ollama:qwen3.5:4b,ollama:frontierinfra/jebadiah:4b,ollama:gemma4:12b,systemone:tev1,systemone:nimble,systemone:alanhuangya/OpenJev-1.7B@http://localhost:8009
 
 # Assistant candidates: digest twice, conversation and revision once
-uv run python -m evals.run --run-id round2 --suites digest --repeats 2 --variants chunk1 \
+uv run python -m evals.run --run-id round2 --suites digest --repeats 2 --variants chunk1,chunk1-v2 \
   --models ollama:qwen3.5:9b,ollama:gemma4:12b,ollama:granite4.2:8b,ollama:qwen2.5:7b
-uv run python -m evals.run --run-id round2 --suites assistant --variants conversation,revision \
+uv run python -m evals.run --run-id round2 --suites assistant --variants conversation,conversation-v2,revision \
   --models ollama:qwen3.5:9b,ollama:gemma4:12b,ollama:granite4.2:8b,ollama:qwen2.5:7b
 
 # Concurrency load run (finalists only, its own run id)
@@ -30,8 +30,8 @@ uv run python -m evals.run --run-id round2 --report-only
 - `ollama:<tag>` models chat with thinking off. `systemone:<model>` models answer `/v1/systemone` on Ollama, or on `@<url>` when served elsewhere. OpenJev-1.7B, for example, is served with `wev serve --model alanhuangya/OpenJev-1.7B --port 8009`, installed outside this project.
 - `--variants` limits a run to some variants:
   - Classification: `batch{1,5,10}-{global,per_topic}`, or `decision-{global,per_topic}` for decision models.
-  - Digest: `chunk{1,5,10}`.
-  - Assistant: `conversation`, `revision`.
+  - Digest: `chunk{1,5,10}` (today's prompt), `chunk1-v2` (leads with what the owner needs to do).
+  - Assistant: `conversation` (today's prompt), `conversation-v2` (names the owner; open items stay open, with who owes them), `revision`.
 - Round 1 also ran batches of 5 and 10 and the `global` rubric; round 2 dropped them because they saved no time per email and mostly lowered quality.
 - Close other apps first: the run warns when swap is already in use.
 - Optional settings go in `evals/.env` with the `EVAL_` prefix: `OLLAMA_BASE_URL`, `CONTEXT_WINDOW`, `MAX_OUTPUT_TOKENS`, `TIMEOUT_SECONDS`, `SWAP_WARNING_MB`.

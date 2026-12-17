@@ -15,8 +15,8 @@ CLASSIFIERS=(
 )
 ASSISTANTS=(ollama:qwen3.5:9b ollama:gemma4:12b ollama:granite4.2:8b ollama:qwen2.5:7b)
 CLASSIFY_VARIANTS=batch1-per_topic,decision-per_topic
-DIGEST_VARIANTS=chunk1
-ASSISTANT_VARIANTS=conversation,revision
+DIGEST_VARIANTS=chunk1,chunk1-v2
+ASSISTANT_VARIANTS=conversation,conversation-v2,revision
 
 LOG_DIR=evals/results/$RUN_ID
 mkdir -p "$LOG_DIR"

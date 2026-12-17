@@ -104,7 +104,7 @@ def prepare(store: ResultStore, dataset: Dataset, seed: int | None = None) -> in
             emails = [e.model_dump(mode="json", exclude={"id"}) for e in case.emails]
             outputs: list[tuple[Kind, str]] = (
                 [("summary", output["summary"]), ("reply", output["suggested_reply"])]
-                if row.variant == "conversation"
+                if row.variant.startswith("conversation")
                 else [("revision", output["draft"])]
             )
             for kind, text in outputs:

@@ -187,12 +187,13 @@ def _assistant(
 ) -> list[str]:
     if not groups:
         return []
-    sizes = {
-        "conversation": len(dataset.assistant),
-        "revision": sum(c.revision is not None for c in dataset.assistant),
-    }
+    revisions = sum(c.revision is not None for c in dataset.assistant)
+
+    def size(variant: str) -> int:
+        return revisions if variant == "revision" else len(dataset.assistant)
+
     scores = {
-        key: {r: runtime_scores(rows, sizes[key[1]]) for r, rows in by.items()}
+        key: {r: runtime_scores(rows, size(key[1])) for r, rows in by.items()}
         for key, by in groups.items()
     }
     return [

@@ -34,7 +34,7 @@ def store(tmp_path):
             ResultRow(
                 suite="assistant",
                 model=model,
-                variant="conversation",
+                variant="conversation" if model == "ollama:a" else "conversation-v2",
                 repeat=0,
                 case_ids=["a1"],
                 outputs={"a1": {"summary": summary, "suggested_reply": reply}},
@@ -134,7 +134,7 @@ def test_metrics_unblind_per_model_and_add_code_checks(store, dataset):
     metrics = judged_metrics(store.directory)
 
     a = metrics[("ollama:a", "conversation")]
-    b = metrics[("ollama:b", "conversation")]
+    b = metrics[("ollama:b", "conversation-v2")]
     assert a["rates"]["hallucination"] == 0.5
     assert b["rates"]["hallucination"] == 0
     assert a["rates"]["reply.no_placeholders"] == 0
@@ -154,5 +154,5 @@ def test_the_report_shows_judge_metrics_once_judged(store, dataset):
     unjudged = build_report("r1", dataset, store.rows(), [])
 
     assert JUDGE_PLACEHOLDER not in report
-    assert "| ollama:b | conversation | 2/2 | 0% | 100% |" in report
+    assert "| ollama:b | conversation-v2 | 2/2 | 0% | 100% |" in report
     assert JUDGE_PLACEHOLDER in unjudged

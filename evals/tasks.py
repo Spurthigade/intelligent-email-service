@@ -15,6 +15,8 @@ from evals.prompts import (
     batch_digest_model,
     build_batch_classification_messages,
     build_batch_digest_messages,
+    build_conversation_v2_messages,
+    build_trash_digest_v2_messages,
     decision_questions,
     prompt_topics,
 )
@@ -42,8 +44,8 @@ LLM_CLASSIFICATION_VARIANTS = tuple(
     f"batch{n}-{v}" for v in VERSIONS for n in BATCH_SIZES
 )
 DECISION_CLASSIFICATION_VARIANTS = tuple(f"decision-{v}" for v in VERSIONS)
-DIGEST_VARIANTS = tuple(f"chunk{n}" for n in BATCH_SIZES)
-ASSISTANT_VARIANTS = ("conversation", "revision")
+DIGEST_VARIANTS = (*(f"chunk{n}" for n in BATCH_SIZES), "chunk1-v2")
+ASSISTANT_VARIANTS = ("conversation", "conversation-v2", "revision")
 
 
 class _Summary(BaseModel):
@@ -169,7 +171,13 @@ def _classification(data: Any) -> dict[str, str]:
 def _digest_units(
     structured: StructuredLLMClient, dataset: Dataset, variant: str
 ) -> list[Unit]:
-    size = int(variant.removeprefix("chunk"))
+    chunk, _, version = variant.partition("-")
+    size = int(chunk.removeprefix("chunk"))
+    digest_messages = (
+        build_trash_digest_v2_messages
+        if version == "v2"
+        else build_trash_digest_messages
+    )
     emails = [(case.id, e) for case in dataset.digest for e in case.emails]
     units = []
     for chunk in _chunks(emails, size):
@@ -181,7 +189,7 @@ def _digest_units(
             try:
                 if size == 1:
                     result = await structured.generate(
-                        build_trash_digest_messages(mails[0]), _Summary
+                        digest_messages(mails[0]), _Summary
                     )
                     outputs = {ids[0]: {"summary": result.data.summary}}
                 else:
@@ -212,10 +220,13 @@ def _assistant_units(
             start = time.perf_counter()
             conversation = case.conversation()
             try:
-                if variant == "conversation":
-                    result = await structured.generate(
-                        build_conversation_messages(conversation), Assistance
+                if variant.startswith("conversation"):
+                    messages = (
+                        build_conversation_v2_messages(conversation)
+                        if variant == "conversation-v2"
+                        else build_conversation_messages(conversation)
                     )
+                    result = await structured.generate(messages, Assistance)
                 else:
                     revision = case.revision
                     result = await structured.generate(

@@ -288,3 +288,31 @@ def test_the_eval_dataset_loads_and_has_the_agreed_shape():
         for c in data.classification
         if c.topic in ("newsletters", "promotions") and c.priority == "high"
     ]
+
+
+async def test_conversation_v2_names_the_owner_and_keeps_open_items_open(
+    llm, dataset, tmp_path
+):
+    reply = {"summary": "Priya asks to confirm Hall B.", "suggested_reply": "Hi Priya"}
+    llm.script("email conversation assistant", json.dumps(reply))
+    store = ResultStore(tmp_path)
+
+    await run(llm, dataset, store, suites=["assistant"], variant="conversation-v2")
+
+    system, user = llm.calls[0][0].content, llm.calls[0][1].content
+    assert "Count something as decided only when" in system
+    assert "who still owes it" in system
+    assert user.startswith("Mailbox owner: Alex Morgan <me@example.com>\n")
+    assert store.rows()[0].outputs["a1"] == reply
+
+
+async def test_digest_v2_leads_with_the_owners_actions(llm, dataset, tmp_path):
+    llm.script(DIGEST, json.dumps({"summary": "Use code SAVE20 by December 24."}))
+    store = ResultStore(tmp_path)
+
+    await run(llm, dataset, store, suites=["digest"], variant="chunk1-v2")
+
+    assert "action the owner needs to take" in llm.calls[0][0].content
+    rows = store.rows()
+    assert {len(r.case_ids) for r in rows} == {1}
+    assert len(rows) == sum(len(c.emails) for c in dataset.digest)
