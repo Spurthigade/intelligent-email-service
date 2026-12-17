@@ -17,7 +17,9 @@ from intelligent_email_service.prompts.conversation import (
     DRAFT_REVISION_PROMPT_KEY,
     build_conversation_messages,
     build_draft_revision_messages,
+    conversation_shots,
 )
+from intelligent_email_service.prompts.examples import with_examples
 from intelligent_email_service.store.conversations import mark_read
 
 __all__ = [
@@ -79,9 +81,11 @@ async def open_conversation(
 
     assistant, error = None, None
     try:
-        result = await StructuredLLMClient(llm).generate(
-            build_conversation_messages(conversation), Assistance
+        messages = with_examples(
+            build_conversation_messages(conversation, own_address),
+            conversation_shots(),
         )
+        result = await StructuredLLMClient(llm).generate(messages, Assistance)
         assistant = result.data
     except LLMAuthenticationError:
         error = API_KEY_REJECTED

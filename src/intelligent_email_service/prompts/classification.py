@@ -3,6 +3,11 @@ from datetime import datetime
 from intelligent_email_service.models.classification import Topic
 from intelligent_email_service.models.email import Email
 from intelligent_email_service.models.llm import ChatMessage
+from intelligent_email_service.prompts.examples import (
+    EXAMPLE_COUNT,
+    Shot,
+    load_examples,
+)
 
 CLASSIFICATION_PROMPT_KEY = "email classification assistant"
 
@@ -62,4 +67,16 @@ def build_classification_messages(
                 f"EMAIL DATA (JSON):\n{email_data}"
             ),
         ),
+    ]
+
+
+def classification_shots(topics: list[Topic]) -> list[Shot]:
+    return [
+        (
+            build_classification_messages(
+                ex.email.to_email(ex.email.id), topics, ex.reference_time
+            )[1],
+            {"topic": ex.topic, "priority": ex.priority.value},
+        )
+        for ex in load_examples().classification[:EXAMPLE_COUNT]
     ]

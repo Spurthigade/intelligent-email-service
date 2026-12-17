@@ -112,6 +112,16 @@ async def test_switching_the_active_model_applies_to_the_next_call(
     assert [r.url.path for r in requests] == ["/api/chat", "/v1/chat/completions"]
 
 
+async def test_ollama_models_answer_without_thinking_first(http, keys, requests):
+    active = ModelSettings(provider="ollama", model="gemma4:12b")
+    client = ActiveModelClient(lambda: active, keys, http, Settings(_env_file=None))
+
+    await client.chat(MESSAGES)
+
+    (request,) = requests
+    assert json.loads(request.content)["think"] is False
+
+
 async def test_missing_api_key_is_an_authentication_error(http, requests):
     active = ModelSettings(provider="anthropic", model="claude-haiku-5-5")
     client = ActiveModelClient(
