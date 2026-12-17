@@ -61,7 +61,7 @@ class OllamaClient:
             },
         }
         if response_schema is not None:
-            payload["format"] = response_schema
+            payload["format"] = _without_length_limits(response_schema)
         if self.think is not None:
             payload["think"] = self.think
 
@@ -102,3 +102,22 @@ class OllamaClient:
             return None
 
         return duration / 1_000_000
+
+
+def _without_length_limits(schema: Any) -> Any:
+    """Ollama's grammar bars escapes like \\n in length-limited strings."""
+    if isinstance(schema, list):
+        return [_without_length_limits(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    cleaned = {
+        key: _without_length_limits(value)
+        for key, value in schema.items()
+        if key not in ("minLength", "maxLength", "properties")
+    }
+    if isinstance(schema.get("properties"), dict):
+        cleaned["properties"] = {
+            name: _without_length_limits(value)
+            for name, value in schema["properties"].items()
+        }
+    return cleaned
