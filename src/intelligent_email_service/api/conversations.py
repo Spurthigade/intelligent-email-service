@@ -16,6 +16,7 @@ from intelligent_email_service.services.conversations import (
     ModelError,
     OpenedConversation,
     Revision,
+    SavedDraft,
     open_conversation,
     revise_draft,
 )
@@ -56,7 +57,19 @@ def mailbox_errors(action: str) -> Iterator[None]:
 @router.get("/conversations/{conversation_id}")
 async def get_conversation(conversation_id: str, deps: Deps) -> OpenedConversation:
     with mailbox_errors("open the Conversation"):
-        return await open_conversation(deps.db, deps.mailbox, deps.llm, conversation_id)
+        return await open_conversation(
+            deps.db,
+            deps.mailbox,
+            deps.llm,
+            deps.memory,
+            deps.active_model(),
+            conversation_id,
+        )
+
+
+@router.put("/conversations/{conversation_id}/draft", status_code=204)
+async def put_draft(conversation_id: str, draft: SavedDraft, deps: Deps) -> None:
+    deps.memory.save_draft(conversation_id, draft)
 
 
 @router.post("/conversations/{conversation_id}/drafts")
@@ -84,3 +97,4 @@ async def send_reply(conversation_id: str, reply: ReplyRequest, deps: Deps) -> N
         await deps.mailbox.send_reply(
             conversation_id, reply.body, reply_all=reply.reply_all
         )
+    deps.memory.forget_draft(conversation_id)

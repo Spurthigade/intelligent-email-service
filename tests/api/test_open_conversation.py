@@ -188,3 +188,70 @@ def test_unknown_conversation_is_not_found(client):
     response = client.get("/conversations/missing")
 
     assert response.status_code == 404
+
+
+def assistant_calls(llm) -> int:
+    return sum(
+        CONVERSATION_ASSISTANT_PROMPT_KEY in messages[0].content
+        for messages in llm.calls
+    )
+
+
+def test_reopening_reuses_the_summary_and_reply_without_asking_the_model(
+    client, mailbox, llm
+):
+    add_thread(mailbox)
+    assist_with(llm, "Ann proposes Friday.", "Friday works.")
+
+    client.get("/conversations/c1")
+    body = client.get("/conversations/c1").json()
+
+    assert assistant_calls(llm) == 1
+    assert body["assistant"]["summary"] == "Ann proposes Friday."
+
+
+def test_a_new_email_or_another_model_asks_the_model_again(client, mailbox, llm):
+    add_thread(mailbox)
+    assist_with(llm, "First.", "First reply.")
+    client.get("/conversations/c1")
+
+    mailbox.add_email("c1", "ann@example.com", "Re: Meeting", "Or 4pm?", NOW)
+    assist_with(llm, "Second.", "Second reply.")
+    assert client.get("/conversations/c1").json()["assistant"]["summary"] == "Second."
+
+    client.put("/settings/model", json={"provider": "ollama", "model": "other:1b"})
+    assist_with(llm, "Third.", "Third reply.")
+    assert client.get("/conversations/c1").json()["assistant"]["summary"] == "Third."
+    assert assistant_calls(llm) == 3
+
+
+def test_a_failed_summary_is_not_remembered(client, mailbox, llm):
+    add_thread(mailbox)
+    llm.script(CONVERSATION_ASSISTANT_PROMPT_KEY, LLMConnectionError("down"))
+    client.get("/conversations/c1")
+
+    assist_with(llm, "Back up.", "Reply.")
+
+    assert client.get("/conversations/c1").json()["assistant"]["summary"] == "Back up."
+
+
+def test_saved_draft_comes_back_on_reopen_until_the_reply_is_sent(
+    client, deps, mailbox, llm
+):
+    add_thread(mailbox)
+    assist_with(llm)
+    assert client.get("/conversations/c1").json()["saved_draft"] is None
+    saved = {
+        "draft": "Friday at 3, MY-EDITED-DRAFT",
+        "history": [
+            {"role": "user", "content": "Shorter"},
+            {"role": "assistant", "content": "Friday at 3."},
+        ],
+    }
+
+    assert client.put("/conversations/c1/draft", json=saved).status_code == 204
+
+    assert client.get("/conversations/c1").json()["saved_draft"] == saved
+    assert "MY-EDITED-DRAFT" not in "\n".join(deps.db.iterdump())
+    client.post("/conversations/c1/replies", json={"body": "Friday at 3"})
+    assert client.get("/conversations/c1").json()["saved_draft"] is None

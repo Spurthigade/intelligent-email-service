@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from "react";
-import type { Recipients } from "../api/conversations";
+import type { Recipients, SavedDraft } from "../api/conversations";
 import { useReply } from "../hooks/useReply";
 
 type Props = {
   conversationId: string;
   suggestedReply: string;
+  savedDraft: SavedDraft | null;
   recipients: Recipients;
   replyAllRecipients: Recipients;
   onAuthExpired: () => void;
@@ -13,8 +14,15 @@ type Props = {
 const describe = ({ to, cc }: Recipients) =>
   `To: ${to.join(", ")}` + (cc.length > 0 ? ` · Cc: ${cc.join(", ")}` : "");
 
-export function ReplyComposer({ conversationId, suggestedReply, recipients, replyAllRecipients, onAuthExpired }: Props) {
-  const reply = useReply(conversationId, suggestedReply, onAuthExpired);
+export function ReplyComposer({
+  conversationId,
+  suggestedReply,
+  savedDraft,
+  recipients,
+  replyAllRecipients,
+  onAuthExpired,
+}: Props) {
+  const reply = useReply(conversationId, suggestedReply, savedDraft, onAuthExpired);
   const [instruction, setInstruction] = useState("");
   const [replyAll, setReplyAll] = useState(false);
   const sent = reply.status === "sent";

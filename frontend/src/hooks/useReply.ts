@@ -1,17 +1,45 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../api/client";
-import { reviseDraft, sendReply, type ChatTurn } from "../api/conversations";
+import { reviseDraft, saveDraft, sendReply, type ChatTurn, type SavedDraft } from "../api/conversations";
 
 export type ReplyStatus = "editing" | "revising" | "confirming" | "sending" | "sent";
 
 const messageOf = (error: unknown) => (error instanceof ApiError ? error.message : "Couldn't reach the backend.");
 
-/** The draft, the revision chat and sending, all kept only while the drawer is open. */
-export function useReply(conversationId: string, suggestedReply: string, onAuthExpired: () => void) {
-  const [draft, setDraft] = useState(suggestedReply);
-  const [history, setHistory] = useState<ChatTurn[]>([]);
+const SAVE_DELAY_MS = 500;
+
+/**
+ * The draft, the revision chat and sending. Changes are saved to the backend shortly after
+ * they're made and when the drawer closes, so reopening the Conversation brings them back.
+ */
+export function useReply(
+  conversationId: string,
+  suggestedReply: string,
+  savedDraft: SavedDraft | null,
+  onAuthExpired: () => void,
+) {
+  const [draft, setDraft] = useState(savedDraft?.draft ?? suggestedReply);
+  const [history, setHistory] = useState<ChatTurn[]>(savedDraft?.history ?? []);
   const [status, setStatus] = useState<ReplyStatus>("editing");
   const [error, setError] = useState<string | null>(null);
+  const initial = useRef({ draft, history });
+  const unsaved = useRef<{ id: string; saved: SavedDraft } | null>(null);
+  const sent = useRef(false);
+
+  const flush = useRef(() => {
+    const pending = unsaved.current;
+    unsaved.current = null;
+    if (pending && !sent.current) saveDraft(pending.id, pending.saved).catch(() => {});
+  });
+
+  useEffect(() => {
+    if (draft === initial.current.draft && history === initial.current.history) return;
+    unsaved.current = { id: conversationId, saved: { draft, history } };
+    const timer = setTimeout(flush.current, SAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [conversationId, draft, history]);
+
+  useEffect(() => () => flush.current(), []);
 
   async function revise(instruction: string): Promise<boolean> {
     setStatus("revising");
@@ -33,9 +61,11 @@ export function useReply(conversationId: string, suggestedReply: string, onAuthE
     setStatus("sending");
     setError(null);
     try {
+      sent.current = true;
       await sendReply(conversationId, draft, replyAll);
       setStatus("sent");
     } catch (caught) {
+      sent.current = false;
       if (caught instanceof ApiError && caught.status === 401) onAuthExpired();
       setError(messageOf(caught));
       setStatus("editing");

@@ -6,3 +6,4 @@ The local database stores only Email metadata (Gmail ids, sender, subject, date,
 
 - Opening a Conversation, summarizing it and drafting replies require network access to Gmail.
 - Storing bodies later would require a backfill from Gmail for already-synced Conversations.
+- Summaries, suggested replies and the user's drafts are kept in the backend's memory only, so reopening a Conversation is fast until the app restarts.

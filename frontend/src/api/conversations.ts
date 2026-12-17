@@ -72,6 +72,11 @@ export type ConversationEmail = {
 
 export type Assistance = { summary: string; suggestedReply: string };
 
+export type ChatTurn = { role: "user" | "assistant"; content: string };
+
+/** The draft and revision chat as the user left them; kept by the backend in memory only. */
+export type SavedDraft = { draft: string; history: ChatTurn[] };
+
 export type Recipients = { to: string[]; cc: string[] };
 
 export type OpenedConversation = {
@@ -82,6 +87,7 @@ export type OpenedConversation = {
   emails: ConversationEmail[];
   assistant: Assistance | null;
   assistantError: string | null;
+  savedDraft: SavedDraft | null;
 };
 
 const isStringList = (value: unknown): value is string[] =>
@@ -119,6 +125,17 @@ function parseAssistance(data: unknown): Assistance | null {
   return { summary: data.summary, suggestedReply: data.suggested_reply };
 }
 
+const isChatTurn = (value: unknown): value is ChatTurn =>
+  isRecord(value) && (value.role === "user" || value.role === "assistant") && typeof value.content === "string";
+
+function parseSavedDraft(data: unknown): SavedDraft | null {
+  if (data === null) return null;
+  if (!isRecord(data) || typeof data.draft !== "string" || !Array.isArray(data.history) || !data.history.every(isChatTurn)) {
+    return invalid("saved draft");
+  }
+  return { draft: data.draft, history: data.history };
+}
+
 function parseRecipients(data: unknown): Recipients {
   if (!isRecord(data) || !isStringList(data.to) || !isStringList(data.cc)) return invalid("recipients");
   return { to: data.to, cc: data.cc };
@@ -142,6 +159,7 @@ function parseOpenedConversation(data: unknown): OpenedConversation {
     emails: data.emails.map(parseEmail),
     assistant: parseAssistance(data.assistant),
     assistantError: data.assistant_error,
+    savedDraft: parseSavedDraft(data.saved_draft),
   };
 }
 
@@ -149,8 +167,6 @@ function parseOpenedConversation(data: unknown): OpenedConversation {
 export function openConversation(id: string): Promise<OpenedConversation> {
   return request("GET", `/conversations/${encodeURIComponent(id)}`, parseOpenedConversation);
 }
-
-export type ChatTurn = { role: "user" | "assistant"; content: string };
 
 /** Asks the model for a new draft; the server keeps nothing, so the client sends the whole chat. */
 export function reviseDraft(
@@ -163,6 +179,10 @@ export function reviseDraft(
     (data) => (isRecord(data) && typeof data.draft === "string" ? data.draft : invalid("draft")),
     revision,
   );
+}
+
+export function saveDraft(id: string, saved: SavedDraft): Promise<void> {
+  return request("PUT", `/conversations/${encodeURIComponent(id)}/draft`, () => undefined, saved);
 }
 
 /** Sends the reply in the Conversation's Gmail thread. */
