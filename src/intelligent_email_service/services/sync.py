@@ -26,6 +26,7 @@ from intelligent_email_service.store.topics import load_topics
 
 FIRST_SYNC_WINDOW = timedelta(days=3)
 MAX_CONCURRENT_CONVERSATIONS = 4
+INTERRUPTED = "Interrupted: the app stopped during the Sync."
 FAILED_CLASSIFICATION = Classification(topic=OTHER_TOPIC, priority=Priority.LOW)
 
 
@@ -45,6 +46,10 @@ class SyncJobs:
         self._digest_writer = TrashDigestWriter(structured)
         self._task: asyncio.Task[None] | None = None
         self._subscribers: set[asyncio.Queue[SyncJob]] = set()
+
+    def fail_interrupted(self) -> None:
+        """Mark Sync Jobs left unfinished by an earlier app stop as failed."""
+        sync_jobs.fail_unfinished(self._db, INTERRUPTED, finished_at=self._clock())
 
     def current(self) -> SyncJob | None:
         return sync_jobs.latest_job(self._db)
@@ -86,6 +91,11 @@ class SyncJobs:
         try:
             await self._sync(job)
             job.status = "succeeded"
+        except asyncio.CancelledError:
+            job.status, job.error = "failed", INTERRUPTED
+            job.finished_at = self._clock()
+            self._publish(job)
+            raise
         except Exception as error:
             job.status = "failed"
             job.error = str(_first_cause(error))

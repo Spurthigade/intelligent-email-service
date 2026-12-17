@@ -44,6 +44,17 @@ def save_job(db: sqlite3.Connection, job: SyncJob) -> None:
         )
 
 
+def fail_unfinished(
+    db: sqlite3.Connection, error: str, *, finished_at: datetime
+) -> None:
+    with db:
+        db.execute(
+            "UPDATE sync_jobs SET status = 'failed', error = ?, finished_at = ?"
+            " WHERE status IN ('queued', 'running')",
+            (error, finished_at.isoformat()),
+        )
+
+
 def latest_job(db: sqlite3.Connection) -> SyncJob | None:
     row = db.execute("SELECT * FROM sync_jobs ORDER BY id DESC LIMIT 1").fetchone()
     return None if row is None else SyncJob.model_validate(dict(row))

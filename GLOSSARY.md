@@ -39,7 +39,7 @@ A Classification the agent could not produce. The Conversation is placed in the 
 Pulling new Emails from the whole Mailbox (including Spam) and classifying any new Conversations.
 
 **Sync Job**
-One run of a Sync, with a status (`queued`, `running`, `succeeded`, `failed`) and counts of Emails fetched, classified, failed and trashed. Only one Sync Job runs at a time.
+One run of a Sync, with a status (`queued`, `running`, `succeeded`, `failed`) and counts of Emails fetched, classified, failed and trashed. Only one Sync Job runs at a time. A Sync Job that is still running when the app stops is marked `failed`.
 
 **Sync Window**
 The range of Emails a Sync pulls, by received time: the last 3 days on the first Sync, and everything since the previous Sync after that.
