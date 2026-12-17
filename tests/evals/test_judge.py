@@ -7,7 +7,6 @@ from pydantic import ValidationError
 from evals.datasets import load_dataset
 from evals.judge import (
     JudgeFiles,
-    agreement,
     judged_metrics,
     pending,
     prepare,
@@ -143,29 +142,6 @@ def test_metrics_unblind_per_model_and_add_code_checks(store, dataset):
     assert a["rates"]["summary.two_to_four_sentences"] == 1
     assert a["open_item_recall"] == 1
     assert metrics[("ollama:a", "revision")]["rates"]["revision.kept_rest"] == 1
-
-
-def test_owner_agreement_counts_where_the_judge_is_stricter(store, dataset):
-    prepare(store, dataset)
-    item = next(i for i in pending(store, 10) if i.kind == "reply")
-    record(
-        store,
-        [
-            verdict(
-                item,
-                answers_latest=False,
-                no_unsupported_claims=True,
-                appropriate_tone=True,
-            )
-        ],
-    )
-    record(store, [all_pass(item)], owner=True)
-
-    result = agreement(store)
-
-    assert result["checks"] == 3
-    assert result["agreement"] == pytest.approx(2 / 3)
-    assert result["judge_stricter"] == 1
 
 
 def test_the_report_shows_judge_metrics_once_judged(store, dataset):

@@ -5,16 +5,18 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-RUN_ID=${1:-round1}
+RUN_ID=${1:-round2}
 ATTEMPTS=${ATTEMPTS:-3}
 OPENJEV=alanhuangya/OpenJev-1.7B
 OPENJEV_URL=http://127.0.0.1:8009
 CLASSIFIERS=(
-  ollama:qwen3.5:4b ollama:granite4.2:3b ollama:qwen2.5:7b ollama:frontierinfra/jebadiah:4b
-  systemone:laya systemone:tev1:0.8b systemone:tev1 systemone:nimble
-  "systemone:$OPENJEV@$OPENJEV_URL"
+  ollama:qwen3.5:4b ollama:frontierinfra/jebadiah:4b ollama:gemma4:12b
+  systemone:tev1 systemone:nimble "systemone:$OPENJEV@$OPENJEV_URL"
 )
 ASSISTANTS=(ollama:qwen3.5:9b ollama:gemma4:12b ollama:granite4.2:8b ollama:qwen2.5:7b)
+CLASSIFY_VARIANTS=batch1-per_topic,decision-per_topic
+DIGEST_VARIANTS=chunk1
+ASSISTANT_VARIANTS=conversation,revision
 
 LOG_DIR=evals/results/$RUN_ID
 mkdir -p "$LOG_DIR"
@@ -66,14 +68,14 @@ if ! curl -s -o /dev/null "$OPENJEV_URL"; then
 fi
 
 for model in "${CLASSIFIERS[@]}"; do
-  step "classification $model" --suites classification --repeats 2 --models "$model"
+  step "classification $model" --suites classification --repeats 2 --variants "$CLASSIFY_VARIANTS" --models "$model"
 done
 [ -n "$WEV_PID" ] && kill "$WEV_PID" 2>/dev/null && WEV_PID=
 for model in "${ASSISTANTS[@]}"; do
-  step "digest $model" --suites digest --repeats 2 --models "$model"
+  step "digest $model" --suites digest --repeats 2 --variants "$DIGEST_VARIANTS" --models "$model"
 done
 for model in "${ASSISTANTS[@]}"; do
-  step "assistant $model" --suites assistant --models "$model"
+  step "assistant $model" --suites assistant --variants "$ASSISTANT_VARIANTS" --models "$model"
 done
 run uv run python -m evals.run --run-id "$RUN_ID" --report-only
 
