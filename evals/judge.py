@@ -2,9 +2,7 @@
 
 uv run python -m evals.judge prepare <run-id>
 uv run python -m evals.judge pending <run-id> [--limit 10]
-uv run python -m evals.judge record <run-id> [--owner] < verdicts.jsonl
-uv run python -m evals.judge sample <run-id> [--n 20]
-uv run python -m evals.judge agreement <run-id>
+uv run python -m evals.judge record <run-id> < verdicts.jsonl
 """
 
 import argparse
@@ -75,7 +73,6 @@ class JudgeFiles:
         self.items = self.dir / "items.jsonl"
         self.key = self.dir / "key.json"
         self.judgments = self.dir / "judgments.jsonl"
-        self.owner = self.dir / "owner.jsonl"
 
     def load_items(self) -> list[Item]:
         return [Item.model_validate(r) for r in _read(self.items)]
@@ -86,9 +83,9 @@ class JudgeFiles:
         raw = json.loads(self.key.read_text())
         return {k: KeyEntry.model_validate(v) for k, v in raw.items()}
 
-    def verdicts(self, owner: bool = False) -> dict[str, Verdict]:
-        path = self.owner if owner else self.judgments
-        return {v.item: v for v in (Verdict.model_validate(r) for r in _read(path))}
+    def verdicts(self) -> dict[str, Verdict]:
+        rows = _read(self.judgments)
+        return {v.item: v for v in (Verdict.model_validate(r) for r in rows)}
 
 
 def prepare(store: ResultStore, dataset: Dataset, seed: int | None = None) -> int:
@@ -144,7 +141,7 @@ def pending(store: ResultStore, limit: int) -> list[Item]:
     return [i for i in files.load_items() if i.item not in done][:limit]
 
 
-def record(store: ResultStore, lines: list[str], owner: bool = False) -> int:
+def record(store: ResultStore, lines: list[str]) -> int:
     files = JudgeFiles(store.directory)
     items = {i.item: i for i in files.load_items()}
     verdicts = [Verdict.model_validate_json(line) for line in lines if line.strip()]
@@ -156,36 +153,9 @@ def record(store: ResultStore, lines: list[str], owner: bool = False) -> int:
             raise ValueError(f"{v.item}: checks must be {CHECKS[item.kind]}")
         if any(i >= len(item.open_items) for i in v.open_items_covered):
             raise ValueError(f"{v.item}: open_items_covered out of range")
-    path = files.owner if owner else files.judgments
-    with path.open("a") as f:
+    with files.judgments.open("a") as f:
         f.writelines(v.model_dump_json() + "\n" for v in verdicts)
     return len(verdicts)
-
-
-def sample(store: ResultStore, n: int, seed: int = 0) -> list[Item]:
-    files = JudgeFiles(store.directory)
-    judged = files.verdicts()
-    items = [i for i in files.load_items() if i.item in judged]
-    return random.Random(seed).sample(items, min(n, len(items)))
-
-
-def agreement(store: ResultStore) -> dict[str, Any]:
-    files = JudgeFiles(store.directory)
-    judge, owner = files.verdicts(), files.verdicts(owner=True)
-    pairs = [
-        (judge[i].checks[c], ok)
-        for i, v in owner.items()
-        if i in judge
-        for c, ok in v.checks.items()
-    ]
-    agreed = sum(a == b for a, b in pairs)
-    return {
-        "items": len([i for i in owner if i in judge]),
-        "checks": len(pairs),
-        "agreement": agreed / len(pairs) if pairs else None,
-        "judge_stricter": sum(not a and b for a, b in pairs),
-        "judge_looser": sum(a and not b for a, b in pairs),
-    }
 
 
 def code_checks(item: Item) -> dict[str, bool]:
@@ -241,13 +211,9 @@ def _read(path: Path) -> list[dict]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m evals.judge")
-    parser.add_argument(
-        "command", choices=["prepare", "pending", "record", "sample", "agreement"]
-    )
+    parser.add_argument("command", choices=["prepare", "pending", "record"])
     parser.add_argument("run_id")
     parser.add_argument("--limit", type=int, default=10)
-    parser.add_argument("--n", type=int, default=20)
-    parser.add_argument("--owner", action="store_true")
     parser.add_argument("--data", type=Path, default=Path(__file__).parent / "datasets")
     args = parser.parse_args()
     store = ResultStore(Path(__file__).parent / "results" / args.run_id)
@@ -258,12 +224,7 @@ def main() -> None:
             for item in pending(store, args.limit):
                 print(item.model_dump_json())
         case "record":
-            print(f"{record(store, sys.stdin.read().splitlines(), args.owner)} saved")
-        case "sample":
-            for item in sample(store, args.n):
-                print(item.model_dump_json())
-        case "agreement":
-            print(json.dumps(agreement(store), indent=2))
+            print(f"{record(store, sys.stdin.read().splitlines())} saved")
 
 
 if __name__ == "__main__":

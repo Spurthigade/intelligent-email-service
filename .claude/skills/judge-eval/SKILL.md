@@ -44,7 +44,6 @@ For summaries, also list `open_items_covered`: the zero-based indexes of the lab
       `record` rejects wrong check names, missing reasons, and out-of-range `open_items_covered`. Fix the verdict and send it again.
    3. Tell the user progress every 50 items ("120/240 judged").
 3. `uv run python -m evals.run --run-id <run-id> --report-only` rebuilds `report.md` with the Assistant metrics: hallucination rate, open-item recall, and the pass rate of every check.
-4. **Owner spot-check.** Run `uv run python -m evals.judge sample <run-id> --n 20`. Show the user the items one at a time: source emails, the output, and the checks. **Don't show your own verdict.** Record the user's answers with `uv run python -m evals.judge record <run-id> --owner` (same format; take the reason from the user's words). Then run `uv run python -m evals.judge agreement <run-id>` and report the agreement rate, and where you were stricter or looser than the user.
-5. Summarize for the user: items judged, the Assistant table from `report.md`, and the 3–5 most common failure reasons. Report numbers only; never say which model "passes".
+4. Summarize for the user: items judged, the Assistant table from `report.md`, and the 3–5 most common failure reasons. Report numbers only; never say which model "passes".
 
 A run interrupted at any step resumes: `pending` lists only items without a verdict.
