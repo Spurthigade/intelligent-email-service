@@ -1,6 +1,6 @@
 import sqlite3
 
-from intelligent_email_service.db import SCHEMA, connect
+from intelligent_email_service.db import SCHEMA, SCHEMA_VERSION, connect
 
 
 def version_1_database(path: str) -> None:
@@ -35,4 +35,23 @@ def test_upgrade_adds_new_seeded_topics_and_keeps_the_owners_own(tmp_path):
     assert topics["work"] == ("My own work topic.", 1)
     assert "Priority for this topic - low: Always." in topics["promotions"][0]
     assert topics["promotions"][1] == 1
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+
+
+def test_upgrade_adds_trash_pending_to_existing_conversations(tmp_path):
+    path = str(tmp_path / "app.sqlite3")
+    version_1_database(path)
+    db = sqlite3.connect(path)
+    db.execute(
+        "INSERT INTO conversations (id, topic, priority, first_sender, subject,"
+        " snippet, first_received_at, latest_received_at, email_count, trashed,"
+        " classified_at) VALUES ('c1', 'other', 'low', 'a@example.com', 'Hi', 'Hi',"
+        " '2026-12-08', '2026-12-08', 1, 1, '2026-12-08')"
+    )
+    db.commit()
+    db.close()
+
+    db = connect(path)
+
+    row = db.execute("SELECT trashed, trash_pending FROM conversations").fetchone()
+    assert (row["trashed"], row["trash_pending"]) == (1, 0)

@@ -31,27 +31,26 @@ def add_entries(
     *,
     created_at: datetime,
 ) -> None:
-    """Add entries to the Sync Job's Digest, creating it on first use."""
+    """Add entries to the Sync Job's Digest, creating it; doesn't commit."""
     row = db.execute(
         "SELECT id FROM trash_digests WHERE sync_job_id = ?", (sync_job_id,)
     ).fetchone()
-    with db:
-        if row is None:
-            digest_id = db.execute(
-                "INSERT INTO trash_digests (sync_job_id, created_at) VALUES (?, ?)",
-                (sync_job_id, created_at.isoformat()),
-            ).lastrowid
-        else:
-            digest_id = row["id"]
-        db.executemany(
-            "INSERT INTO trash_digest_entries"
-            " (digest_id, sender, subject, received_at, summary)"
-            " VALUES (?, ?, ?, ?, ?)",
-            [
-                (digest_id, e.sender, e.subject, e.received_at.isoformat(), e.summary)
-                for e in entries
-            ],
-        )
+    if row is None:
+        digest_id = db.execute(
+            "INSERT INTO trash_digests (sync_job_id, created_at) VALUES (?, ?)",
+            (sync_job_id, created_at.isoformat()),
+        ).lastrowid
+    else:
+        digest_id = row["id"]
+    db.executemany(
+        "INSERT INTO trash_digest_entries"
+        " (digest_id, sender, subject, received_at, summary)"
+        " VALUES (?, ?, ?, ?, ?)",
+        [
+            (digest_id, e.sender, e.subject, e.received_at.isoformat(), e.summary)
+            for e in entries
+        ],
+    )
 
 
 def list_digests(db: sqlite3.Connection) -> list[DigestSummary]:
