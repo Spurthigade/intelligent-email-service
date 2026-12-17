@@ -11,6 +11,7 @@ from intelligent_email_service.app import create_app
 from intelligent_email_service.llm.exceptions import LLMConnectionError
 from intelligent_email_service.mailbox.base import (
     ConversationNotFoundError,
+    MailboxAuthError,
     MailboxError,
 )
 from intelligent_email_service.services.classification import (
@@ -349,3 +350,58 @@ def test_conversation_deleted_during_sync_is_skipped(deps, mailbox, llm):
             1,
         )
         assert conversation_ids(client, "other") == {"c1"}
+
+
+class OneBrokenConversationMailbox:
+    def __init__(self, mailbox, broken: str, error: Exception) -> None:
+        self.mailbox = mailbox
+        self.broken = broken
+        self.error = error
+
+    async def list_conversation_ids(self, *, since):
+        return await self.mailbox.list_conversation_ids(since=since)
+
+    async def get_conversation(self, conversation_id):
+        if conversation_id == self.broken:
+            raise self.error
+        return await self.mailbox.get_conversation(conversation_id)
+
+
+def test_one_conversation_error_does_not_stop_the_others_and_is_retried(
+    deps, mailbox, llm, clock
+):
+    classify_as(llm, "other")
+    for cid in ("c1", "bad", "c2"):
+        mailbox.add_email(cid, "a@example.com", "Hi", "Hi", NOW - timedelta(1))
+    flaky = OneBrokenConversationMailbox(mailbox, "bad", MailboxError("Gmail 503"))
+
+    with TestClient(create_app(replace(deps, mailbox=flaky))) as client:
+        client.post("/sync")
+        job = wait_for_sync(client)
+
+        assert (job["status"], job["classified"]) == ("failed", 2)
+        assert job["error"].startswith("1 Conversation(s) couldn't be synced")
+        assert job["error"].endswith("First error: Gmail 503")
+        assert conversation_ids(client, "other") == {"c1", "c2"}
+
+        flaky.broken = None
+        clock.now = NOW + timedelta(hours=1)
+        client.post("/sync")
+        job = wait_for_sync(client)
+
+    assert (job["status"], job["classified"]) == ("succeeded", 1)
+    assert conversation_ids(client, "other") == {"c1", "bad", "c2"}
+
+
+def test_rejected_gmail_login_stops_the_sync_at_once(deps, mailbox, llm):
+    classify_as(llm, "other")
+    mailbox.add_email("bad", "a@example.com", "Hi", "Hi", NOW - timedelta(1))
+    broken = OneBrokenConversationMailbox(
+        mailbox, "bad", MailboxAuthError("Sign in again")
+    )
+
+    with TestClient(create_app(replace(deps, mailbox=broken))) as client:
+        client.post("/sync")
+        job = wait_for_sync(client)
+
+    assert (job["status"], job["error"]) == ("failed", "Sign in again")

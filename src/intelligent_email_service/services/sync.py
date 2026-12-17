@@ -4,9 +4,17 @@ from datetime import datetime, timedelta
 from sqlite3 import Connection
 
 from intelligent_email_service.llm.base import LLMClient
-from intelligent_email_service.llm.exceptions import LLMStructuredOutputError
+from intelligent_email_service.llm.exceptions import (
+    LLMAuthenticationError,
+    LLMConnectionError,
+    LLMStructuredOutputError,
+)
 from intelligent_email_service.llm.structured import StructuredLLMClient
-from intelligent_email_service.mailbox.base import ConversationNotFoundError, Mailbox
+from intelligent_email_service.mailbox.base import (
+    ConversationNotFoundError,
+    Mailbox,
+    MailboxAuthError,
+)
 from intelligent_email_service.models.classification import (
     OTHER_TOPIC,
     Classification,
@@ -27,6 +35,16 @@ from intelligent_email_service.store.topics import load_topics
 FIRST_SYNC_WINDOW = timedelta(days=3)
 MAX_CONCURRENT_CONVERSATIONS = 4
 FAILED_CLASSIFICATION = Classification(topic=OTHER_TOPIC, priority=Priority.LOW)
+# Errors that would hit every Conversation, so the Sync stops at once.
+STOPS_THE_SYNC = (MailboxAuthError, LLMAuthenticationError, LLMConnectionError)
+
+
+class ConversationErrors(Exception):
+    def __init__(self, errors: list[Exception]) -> None:
+        super().__init__(
+            f"{len(errors)} Conversation(s) couldn't be synced and will be retried"
+            f" on the next Sync. First error: {errors[0]}"
+        )
 
 
 class SyncJobs:
@@ -98,14 +116,23 @@ class SyncJobs:
         ids = await self._mailbox.list_conversation_ids(since=job.window_start)
         limit = asyncio.Semaphore(MAX_CONCURRENT_CONVERSATIONS)
 
+        errors: list[Exception] = []
+
         async def sync_one(conversation_id: str) -> None:
             async with limit:
-                await self._sync_conversation(job, conversation_id, topics)
+                try:
+                    await self._sync_conversation(job, conversation_id, topics)
+                except STOPS_THE_SYNC:
+                    raise
+                except Exception as error:
+                    errors.append(error)
                 self._publish(job)
 
         async with asyncio.TaskGroup() as group:
             for conversation_id in ids:
                 group.create_task(sync_one(conversation_id))
+        if errors:
+            raise ConversationErrors(errors)
 
     async def _sync_conversation(
         self, job: SyncJob, conversation_id: str, topics: list[Topic]
