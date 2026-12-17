@@ -8,7 +8,10 @@ from datetime import datetime, timedelta
 from fastapi.testclient import TestClient
 
 from intelligent_email_service.app import create_app
-from intelligent_email_service.llm.exceptions import LLMConnectionError
+from intelligent_email_service.llm.exceptions import (
+    LLMConnectionError,
+    LLMTimeoutError,
+)
 from intelligent_email_service.mailbox.base import (
     ConversationNotFoundError,
     MailboxAuthError,
@@ -405,3 +408,51 @@ def test_rejected_gmail_login_stops_the_sync_at_once(deps, mailbox, llm):
         job = wait_for_sync(client)
 
     assert (job["status"], job["error"]) == ("failed", "Sign in again")
+
+
+def sync_at(client, clock, hours: int) -> dict:
+    clock.now = NOW + timedelta(hours=hours)
+    client.post("/sync")
+    return wait_for_sync(client)
+
+
+def test_model_error_on_the_third_sync_is_a_failed_classification(
+    client, mailbox, llm, clock
+):
+    llm.script(CLASSIFICATION_PROMPT_KEY, LLMTimeoutError("Ollama timed out"))
+    mailbox.add_email("c1", "a@example.com", "Huge", "Long", NOW - timedelta(1))
+
+    assert sync_at(client, clock, 0)["status"] == "failed"
+    assert sync_at(client, clock, 1)["status"] == "failed"
+    job = sync_at(client, clock, 2)
+
+    assert (job["status"], job["classified"], job["failed"]) == ("succeeded", 0, 1)
+    [row] = client.get("/topics/other/conversations").json()
+    assert (row["id"], row["classification_failed"]) == ("c1", True)
+    calls = len(llm.calls)
+    assert sync_at(client, clock, 3)["status"] == "succeeded"
+    assert len(llm.calls) == calls
+
+
+def test_sync_gives_up_on_a_conversation_gmail_fails_three_times(
+    deps, mailbox, llm, clock
+):
+    classify_as(llm, "other")
+    mailbox.add_email("c1", "a@example.com", "Hi", "Hi", NOW - timedelta(1))
+    mailbox.add_email("bad", "b@example.com", "Hi", "Hi", NOW - timedelta(1))
+    flaky = OneBrokenConversationMailbox(mailbox, "bad", MailboxError("Gmail 500"))
+
+    with TestClient(create_app(replace(deps, mailbox=flaky))) as client:
+        assert sync_at(client, clock, 0)["status"] == "failed"
+        assert sync_at(client, clock, 1)["status"] == "failed"
+        third = sync_at(client, clock, 2)
+        fourth = sync_at(client, clock, 3)
+
+        assert third["status"] == "succeeded"
+        assert third["error"] == (
+            "Gave up on 1 Conversation(s) after 3 tries. First error: Gmail 500"
+        )
+        assert datetime.fromisoformat(fourth["window_start"]) == clock.now - timedelta(
+            hours=1
+        )
+        assert conversation_ids(client, "other") == {"c1"}
