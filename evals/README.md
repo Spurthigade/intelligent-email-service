@@ -2,10 +2,12 @@
 
 Runs candidate models over synthetic data and writes metrics, with no verdicts, to `evals/results/<run-id>/report.md`. Results are appended as they arrive, so running the same command again with the same `--run-id` resumes the run.
 
+Unattended: `scripts/eval-overnight.sh round1` runs every step below, one model at a time. Each step is retried (results resume). It keeps the Mac awake, starts and stops the OpenJev server, logs to `evals/results/round1/overnight.log`, and shows a notification at the end. `DRY_RUN=1` prints the plan only.
+
 ```sh
 # Classifier candidates (decision models run one repeat)
 uv run python -m evals.run --run-id round1 --suites classification --repeats 2 \
-  --models ollama:qwen3.5:4b,ollama:granite4.2:3b,ollama:qwen2.5:7b,systemone:laya,systemone:tev1:0.8b,systemone:tev1,systemone:nimble,systemone:jebadiah:4b,systemone:alanhuangya/OpenJev-1.7B@http://localhost:8009
+  --models ollama:qwen3.5:4b,ollama:granite4.2:3b,ollama:qwen2.5:7b,ollama:frontierinfra/jebadiah:4b,systemone:laya,systemone:tev1:0.8b,systemone:tev1,systemone:nimble,systemone:alanhuangya/OpenJev-1.7B@http://localhost:8009
 
 # Assistant candidates: digest twice, conversation and revision once
 uv run python -m evals.run --run-id round1 --suites digest --repeats 2 \
