@@ -18,7 +18,10 @@ from evals.prompts import (
     build_conversation_v2_messages,
     build_trash_digest_v2_messages,
     decision_questions,
+    load_examples,
     prompt_topics,
+    split_shots,
+    with_examples,
 )
 from evals.results import ResultRow, Suite
 from evals.systemone import SystemOneClient
@@ -44,8 +47,22 @@ LLM_CLASSIFICATION_VARIANTS = tuple(
     f"batch{n}-{v}" for v in VERSIONS for n in BATCH_SIZES
 )
 DECISION_CLASSIFICATION_VARIANTS = tuple(f"decision-{v}" for v in VERSIONS)
-DIGEST_VARIANTS = (*(f"chunk{n}" for n in BATCH_SIZES), "chunk1-v2")
-ASSISTANT_VARIANTS = ("conversation", "conversation-v2", "revision")
+SHOTS = (1, 3)
+LLM_CLASSIFICATION_VARIANTS = (
+    *LLM_CLASSIFICATION_VARIANTS,
+    *(f"batch1-per_topic-{n}shot" for n in SHOTS),
+)
+DIGEST_VARIANTS = (
+    *(f"chunk{n}" for n in BATCH_SIZES),
+    "chunk1-v2",
+    *(f"chunk1-v2-{n}shot" for n in SHOTS),
+)
+ASSISTANT_VARIANTS = (
+    "conversation",
+    "conversation-v2",
+    *(f"conversation-v2-{n}shot" for n in SHOTS),
+    "revision",
+)
 
 
 class _Summary(BaseModel):
@@ -125,9 +142,21 @@ def decision_units(
 def _classification_units(
     structured: StructuredLLMClient, dataset: Dataset, variant: str
 ) -> list[Unit]:
-    size, version = _parse_batch_variant(variant)
+    base, shots = split_shots(variant)
+    size, version = _parse_batch_variant(base)
+    if shots and size != 1:
+        raise ValueError(f"Worked examples need one email per request: {variant!r}")
     topics = prompt_topics(dataset.topics, version)
     names = tuple(t.name for t in topics)
+    examples = [
+        (
+            build_classification_messages(
+                ex.email.to_email(ex.email.id), topics, ex.reference_time
+            )[1],
+            {"topic": ex.topic, "priority": ex.priority.value},
+        )
+        for ex in load_examples().classification[:shots]
+    ]
     units = []
     for chunk in _chunks(dataset.classification, size):
         ids = [c.id for c in chunk]
@@ -137,10 +166,11 @@ def _classification_units(
             try:
                 if len(chunk) == 1 and size == 1:
                     case = chunk[0]
+                    messages = build_classification_messages(
+                        case.email.to_email(case.id), topics, case.reference_time
+                    )
                     result = await structured.generate(
-                        build_classification_messages(
-                            case.email.to_email(case.id), topics, case.reference_time
-                        ),
+                        with_examples(messages, examples),
                         create_classification_model(names),
                     )
                     outputs = {case.id: _classification(result.data)}
@@ -171,13 +201,18 @@ def _classification(data: Any) -> dict[str, str]:
 def _digest_units(
     structured: StructuredLLMClient, dataset: Dataset, variant: str
 ) -> list[Unit]:
-    chunk, _, version = variant.partition("-")
+    base, shots = split_shots(variant)
+    chunk, _, version = base.partition("-")
     size = int(chunk.removeprefix("chunk"))
     digest_messages = (
         build_trash_digest_v2_messages
         if version == "v2"
         else build_trash_digest_messages
     )
+    examples = [
+        (digest_messages(ex.email.to_email(ex.email.id))[1], {"summary": ex.summary})
+        for ex in load_examples().digest[:shots]
+    ]
     emails = [(case.id, e) for case in dataset.digest for e in case.emails]
     units = []
     for chunk in _chunks(emails, size):
@@ -189,7 +224,7 @@ def _digest_units(
             try:
                 if size == 1:
                     result = await structured.generate(
-                        digest_messages(mails[0]), _Summary
+                        with_examples(digest_messages(mails[0]), examples), _Summary
                     )
                     outputs = {ids[0]: {"summary": result.data.summary}}
                 else:
@@ -211,6 +246,19 @@ def _digest_units(
 def _assistant_units(
     structured: StructuredLLMClient, dataset: Dataset, variant: str
 ) -> list[Unit]:
+    base, shots = split_shots(variant)
+    build = (
+        build_conversation_v2_messages
+        if base == "conversation-v2"
+        else build_conversation_messages
+    )
+    examples = [
+        (
+            build(ex.conversation())[1],
+            {"summary": ex.summary, "suggested_reply": ex.suggested_reply},
+        )
+        for ex in load_examples().conversation[:shots]
+    ]
     units = []
     for case in dataset.assistant:
         if variant == "revision" and case.revision is None:
@@ -221,12 +269,9 @@ def _assistant_units(
             conversation = case.conversation()
             try:
                 if variant.startswith("conversation"):
-                    messages = (
-                        build_conversation_v2_messages(conversation)
-                        if variant == "conversation-v2"
-                        else build_conversation_messages(conversation)
+                    result = await structured.generate(
+                        with_examples(build(conversation), examples), Assistance
                     )
-                    result = await structured.generate(messages, Assistance)
                 else:
                     revision = case.revision
                     result = await structured.generate(
