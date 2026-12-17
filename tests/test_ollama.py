@@ -1,15 +1,19 @@
 import json
+from typing import Annotated
 
 import httpx
 import pytest
+from pydantic import BaseModel, Field, StringConstraints
 
 from intelligent_email_service.config import Settings
 from intelligent_email_service.llm.exceptions import (
     LLMConnectionError,
     LLMResponseError,
+    LLMStructuredOutputError,
     LLMTimeoutError,
 )
 from intelligent_email_service.llm.ollama import OllamaClient
+from intelligent_email_service.llm.structured import StructuredLLMClient
 from intelligent_email_service.models.llm import ChatMessage
 
 
@@ -185,3 +189,54 @@ async def test_think_is_sent_only_when_set(settings, messages, think, sent):
         await OllamaClient(settings, http_client, think=think).chat(messages)
 
     assert payloads[0].get("think", "absent") == sent
+
+
+def _ok(content: str):
+    def handler(request: httpx.Request) -> httpx.Response:
+        handler.payloads.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "model": "qwen2.5:7b",
+                "message": {"role": "assistant", "content": content},
+                "done": True,
+                "prompt_eval_count": 1,
+                "eval_count": 1,
+            },
+        )
+
+    handler.payloads = []
+    return handler
+
+
+class Draft(BaseModel):
+    draft: str = Field(min_length=1, max_length=20)
+    maxLength: int
+    notes: list[Annotated[str, StringConstraints(min_length=1)]]
+
+
+async def test_format_has_no_string_length_limits(settings, messages):
+    handler = _ok('{"draft": "Hi,\\n\\nAlex", "maxLength": 1, "notes": ["a"]}')
+    async with httpx.AsyncClient(
+        base_url=settings.ollama_base_url, transport=httpx.MockTransport(handler)
+    ) as http_client:
+        client = StructuredLLMClient(OllamaClient(settings, http_client))
+        result = await client.generate(messages, Draft)
+
+    sent = handler.payloads[0]["format"]
+    assert sent["properties"]["draft"] == {"title": "Draft", "type": "string"}
+    assert sent["properties"]["notes"]["items"] == {"type": "string"}
+    assert sent["properties"]["maxLength"]["type"] == "integer"
+    assert sent["required"] == ["draft", "maxLength", "notes"]
+    assert result.data.draft == "Hi,\n\nAlex"
+
+
+@pytest.mark.parametrize("draft", ["", "x" * 21])
+async def test_length_limits_are_still_validated(settings, messages, draft):
+    handler = _ok(json.dumps({"draft": draft, "maxLength": 1, "notes": ["a"]}))
+    async with httpx.AsyncClient(
+        base_url=settings.ollama_base_url, transport=httpx.MockTransport(handler)
+    ) as http_client:
+        client = StructuredLLMClient(OllamaClient(settings, http_client), max_retries=0)
+        with pytest.raises(LLMStructuredOutputError):
+            await client.generate(messages, Draft)
