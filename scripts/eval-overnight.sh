@@ -14,9 +14,9 @@ CLASSIFIERS=(
   systemone:tev1 systemone:nimble "systemone:$OPENJEV@$OPENJEV_URL"
 )
 ASSISTANTS=(ollama:qwen3.5:9b ollama:gemma4:12b ollama:granite4.2:8b ollama:qwen2.5:7b)
-CLASSIFY_VARIANTS=batch1-per_topic,decision-per_topic
-DIGEST_VARIANTS=chunk1,chunk1-v2
-ASSISTANT_VARIANTS=conversation,conversation-v2,revision
+CLASSIFY_VARIANTS=batch1-per_topic,batch1-per_topic-1shot,batch1-per_topic-3shot,decision-per_topic
+DIGEST_VARIANTS=chunk1,chunk1-v2,chunk1-v2-1shot,chunk1-v2-3shot
+ASSISTANT_VARIANTS=conversation,conversation-v2,conversation-v2-1shot,conversation-v2-3shot,revision
 
 LOG_DIR=evals/results/$RUN_ID
 mkdir -p "$LOG_DIR"

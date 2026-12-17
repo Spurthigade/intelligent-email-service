@@ -8,13 +8,15 @@ Unattended: `scripts/eval-overnight.sh round2` runs every step below, one model 
 # Round 2: one email per request, per-topic priority rules only.
 # Classifier candidates (decision models run one repeat)
 uv run python -m evals.run --run-id round2 --suites classification --repeats 2 \
-  --variants batch1-per_topic,decision-per_topic \
+  --variants batch1-per_topic,batch1-per_topic-1shot,batch1-per_topic-3shot,decision-per_topic \
   --models ollama:qwen3.5:4b,ollama:frontierinfra/jebadiah:4b,ollama:gemma4:12b,systemone:tev1,systemone:nimble,systemone:alanhuangya/OpenJev-1.7B@http://localhost:8009
 
 # Assistant candidates: digest twice, conversation and revision once
-uv run python -m evals.run --run-id round2 --suites digest --repeats 2 --variants chunk1,chunk1-v2 \
+uv run python -m evals.run --run-id round2 --suites digest --repeats 2 \
+  --variants chunk1,chunk1-v2,chunk1-v2-1shot,chunk1-v2-3shot \
   --models ollama:qwen3.5:9b,ollama:gemma4:12b,ollama:granite4.2:8b,ollama:qwen2.5:7b
-uv run python -m evals.run --run-id round2 --suites assistant --variants conversation,conversation-v2,revision \
+uv run python -m evals.run --run-id round2 --suites assistant \
+  --variants conversation,conversation-v2,conversation-v2-1shot,conversation-v2-3shot,revision \
   --models ollama:qwen3.5:9b,ollama:gemma4:12b,ollama:granite4.2:8b,ollama:qwen2.5:7b
 
 # Concurrency load run (finalists only, its own run id)
@@ -31,6 +33,7 @@ uv run python -m evals.run --run-id round2 --report-only
 - `--variants` limits a run to some variants:
   - Classification: `batch{1,5,10}-{global,per_topic}`, or `decision-{global,per_topic}` for decision models.
   - Digest: `chunk{1,5,10}` (today's prompt), `chunk1-v2` (leads with what the owner needs to do).
+  - Worked examples: add `-1shot` or `-3shot` to `batch1-per_topic`, `chunk1-v2` or `conversation-v2`. Examples live in `evals/examples.json`, apart from the test data, and go before the real request as earlier turns.
   - Assistant: `conversation` (today's prompt), `conversation-v2` (names the owner; open items stay open, with who owes them), `revision`.
 - Round 1 also ran batches of 5 and 10 and the `global` rubric; round 2 dropped them because they saved no time per email and mostly lowered quality.
 - Close other apps first: the run warns when swap is already in use.

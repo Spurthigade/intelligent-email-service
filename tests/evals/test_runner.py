@@ -316,3 +316,59 @@ async def test_digest_v2_leads_with_the_owners_actions(llm, dataset, tmp_path):
     rows = store.rows()
     assert {len(r.case_ids) for r in rows} == {1}
     assert len(rows) == sum(len(c.emails) for c in dataset.digest)
+
+
+LOW = label("other", "low")
+
+
+@pytest.mark.parametrize(
+    ("suite", "variant", "key", "reply", "shots"),
+    [
+        (
+            "classification",
+            "batch1-per_topic-3shot",
+            CLASSIFY,
+            label("other", "low"),
+            3,
+        ),
+        (
+            "digest",
+            "chunk1-v2-1shot",
+            DIGEST,
+            json.dumps({"summary": "Use SAVE20."}),
+            1,
+        ),
+        (
+            "assistant",
+            "conversation-v2-3shot",
+            "email conversation assistant",
+            json.dumps({"summary": "Priya asks.", "suggested_reply": "Hi Priya"}),
+            3,
+        ),
+    ],
+)
+async def test_worked_examples_come_before_the_real_request(
+    llm, dataset, tmp_path, suite, variant, key, reply, shots
+):
+    llm.script(key, reply)
+    store = ResultStore(tmp_path)
+
+    await run(llm, dataset, store, suites=[suite], variant=variant)
+
+    messages = llm.calls[0]
+    roles = [m.role for m in messages]
+    assert roles == ["system", *["user", "assistant"] * shots, "user"]
+    assert all(json.loads(m.content) for m in messages if m.role == "assistant")
+    assert messages[1].content.split(":")[0] == messages[-1].content.split(":")[0]
+    assert {r.variant for r in store.rows()} == {variant}
+
+
+def test_worked_examples_never_reuse_the_test_data():
+    examples = json.loads((Path(SAMPLE).parents[1] / "examples.json").read_text())
+    data = "".join(p.read_text() for p in Path(SAMPLE).parent.rglob("*.jsonl"))
+    emails = [e["email"] for e in examples["classification"] + examples["digest"]]
+    emails += [e for c in examples["conversation"] for e in c["emails"]]
+    assert len(emails) == 15
+    for email in emails:
+        assert email["subject"] not in data
+        assert email["body"] not in data

@@ -1,12 +1,15 @@
 """Candidate prompts under evaluation; the app's own prompts are reused as-is."""
 
 import json
+import re
 from datetime import datetime
+from functools import cache
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, create_model
 
-from evals.datasets import EvalTopic
+from evals.datasets import CaseEmail, EvalTopic
 from intelligent_email_service.models.classification import Priority, Topic
 from intelligent_email_service.models.email import Conversation, Email
 from intelligent_email_service.models.llm import ChatMessage
@@ -259,3 +262,58 @@ def _level(priority: Priority, topics: list[EvalTopic], version: PromptVersion):
 
 def _dumps(data: Any) -> str:
     return json.dumps(data, indent=2)
+
+
+class ClassificationExample(BaseModel):
+    reference_time: datetime
+    email: CaseEmail
+    topic: str
+    priority: Priority
+
+
+class DigestExample(BaseModel):
+    email: CaseEmail
+    summary: str
+
+
+class ConversationExample(BaseModel):
+    emails: list[CaseEmail] = Field(min_length=1)
+    summary: str
+    suggested_reply: str
+
+    def conversation(self) -> Conversation:
+        cid = self.emails[0].id
+        return Conversation(id=cid, emails=[e.to_email(cid) for e in self.emails])
+
+
+class Examples(BaseModel):
+    """Worked examples for few-shot prompts, written apart from the test data."""
+
+    classification: list[ClassificationExample]
+    digest: list[DigestExample]
+    conversation: list[ConversationExample]
+
+
+@cache
+def load_examples() -> Examples:
+    path = Path(__file__).parent / "examples.json"
+    return Examples.model_validate_json(path.read_text())
+
+
+def split_shots(variant: str) -> tuple[str, int]:
+    """`chunk1-v2-3shot` -> (`chunk1-v2`, 3); no suffix means zero-shot."""
+    match = re.fullmatch(r"(.+)-(\d+)shot", variant)
+    return (match[1], int(match[2])) if match else (variant, 0)
+
+
+def with_examples(
+    messages: list[ChatMessage], shots: list[tuple[ChatMessage, Any]]
+) -> list[ChatMessage]:
+    """Puts each example's user turn and its JSON answer before the real request."""
+    system, *request = messages
+    turns = [
+        turn
+        for user, answer in shots
+        for turn in (user, ChatMessage(role="assistant", content=json.dumps(answer)))
+    ]
+    return [system, *turns, *request]

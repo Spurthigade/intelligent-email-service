@@ -1,0 +1,170 @@
+{
+  "classification": [
+    {
+      "reference_time": "2026-11-17T09:00:00Z",
+      "email": {
+        "id": "x-c1",
+        "sender": "Waterline Utilities <billing@waterline.example>",
+        "to": ["Alex Morgan <me@example.com>"],
+        "subject": "Your water bill is due Thursday",
+        "body": "Hi Alex, your November water bill of $82.40 is due on November 19. Pay online to avoid a $10 late fee.",
+        "received_at": "2026-11-17T07:30:00Z"
+      },
+      "topic": "bills",
+      "priority": "high"
+    },
+    {
+      "reference_time": "2026-11-17T09:00:00Z",
+      "email": {
+        "id": "x-c2",
+        "sender": "Lumen Outfitters <deals@lumenoutfitters.example>",
+        "to": ["Alex Morgan <me@example.com>"],
+        "subject": "Weekend sale: 25% off everything",
+        "body": "This weekend only, take 25% off all jackets and boots. No code needed.",
+        "received_at": "2026-11-17T06:00:00Z"
+      },
+      "topic": "promotions",
+      "priority": "low"
+    },
+    {
+      "reference_time": "2026-11-17T09:00:00Z",
+      "email": {
+        "id": "x-c3",
+        "sender": "Owen Hart <owen.hart@harbourline.example>",
+        "to": ["Alex Morgan <me@example.com>"],
+        "subject": "Slides for the quarterly review",
+        "body": "Hi Alex, could you look over my slides for the quarterly review and send comments by Friday? Thanks, Owen",
+        "received_at": "2026-11-17T08:15:00Z"
+      },
+      "topic": "work",
+      "priority": "medium"
+    }
+  ],
+  "digest": [
+    {
+      "email": {
+        "id": "x-d1",
+        "sender": "Lumen Outfitters <deals@lumenoutfitters.example>",
+        "to": ["Alex Morgan <me@example.com>"],
+        "subject": "15% off jackets with code WINTER15",
+        "body": "Stay warm this season. Use code WINTER15 at checkout for 15% off all jackets until November 30.",
+        "received_at": "2026-11-16T10:00:00Z"
+      },
+      "summary": "Use code WINTER15 by November 30 for 15% off jackets at Lumen Outfitters."
+    },
+    {
+      "email": {
+        "id": "x-d2",
+        "sender": "Pinboard Circle <notify@pinboardcircle.example>",
+        "to": ["Alex Morgan <me@example.com>"],
+        "subject": "Marco Diaz commented on your photo",
+        "body": "Marco Diaz commented on your photo Lake trip: Great view!",
+        "received_at": "2026-11-16T18:20:00Z"
+      },
+      "summary": "Marco Diaz commented on your Pinboard Circle photo Lake trip."
+    },
+    {
+      "email": {
+        "id": "x-d3",
+        "sender": "Brightmart Rewards <rewards@brightmart.example>",
+        "to": ["Alex Morgan <me@example.com>"],
+        "subject": "Your points are about to expire",
+        "body": "You have 1,240 Brightmart points. They expire on December 31, so redeem them in the app before then.",
+        "received_at": "2026-11-15T09:00:00Z"
+      },
+      "summary": "Redeem your 1,240 Brightmart points in the app before December 31."
+    }
+  ],
+  "conversation": [
+    {
+      "emails": [
+        {
+          "id": "x-a1e1",
+          "sender": "Lina Park <lina.park@harbourline.example>",
+          "to": ["Alex Morgan <me@example.com>"],
+          "subject": "Moving our one-to-one",
+          "body": "Hi Alex, can we move Thursday's one-to-one to Friday afternoon?",
+          "received_at": "2026-11-16T09:00:00Z"
+        },
+        {
+          "id": "x-a1e2",
+          "sender": "Alex Morgan <me@example.com>",
+          "to": ["Lina Park <lina.park@harbourline.example>"],
+          "subject": "Re: Moving our one-to-one",
+          "body": "Friday works. Could we do 2pm?",
+          "received_at": "2026-11-16T09:30:00Z"
+        },
+        {
+          "id": "x-a1e3",
+          "sender": "Lina Park <lina.park@harbourline.example>",
+          "to": ["Alex Morgan <me@example.com>"],
+          "subject": "Re: Moving our one-to-one",
+          "body": "2pm is taken. Would 4pm work instead?",
+          "received_at": "2026-11-16T10:00:00Z"
+        }
+      ],
+      "summary": "Lina Park asked to move her one-to-one with Alex from Thursday to Friday afternoon. Alex proposed 2pm, but Lina is busy then and suggested 4pm instead. Still open: Alex needs to confirm whether 4pm on Friday works.",
+      "suggested_reply": "Hi Lina,\n\n4pm on Friday works for me. See you then.\n\nAlex"
+    },
+    {
+      "emails": [
+        {
+          "id": "x-a2e1",
+          "sender": "Marco Diaz <marco.diaz@example.com>",
+          "to": ["Alex Morgan <me@example.com>"],
+          "subject": "Ladder",
+          "body": "Hey Alex, could I borrow your ladder this weekend? I need to clear the gutters.",
+          "received_at": "2026-11-15T17:00:00Z"
+        },
+        {
+          "id": "x-a2e2",
+          "sender": "Alex Morgan <me@example.com>",
+          "to": ["Marco Diaz <marco.diaz@example.com>"],
+          "subject": "Re: Ladder",
+          "body": "Sure, when do you need it?",
+          "received_at": "2026-11-15T18:00:00Z"
+        },
+        {
+          "id": "x-a2e3",
+          "sender": "Marco Diaz <marco.diaz@example.com>",
+          "to": ["Alex Morgan <me@example.com>"],
+          "subject": "Re: Ladder",
+          "body": "Saturday at 10 if that's OK. I can come and pick it up.",
+          "received_at": "2026-11-16T08:00:00Z"
+        }
+      ],
+      "summary": "Marco Diaz asked to borrow Alex's ladder this weekend, and Alex agreed. Marco wants to pick it up on Saturday at 10am. Still open: Alex needs to confirm that time.",
+      "suggested_reply": "Hi Marco,\n\nSaturday at 10 is fine. Come by whenever you're ready.\n\nAlex"
+    },
+    {
+      "emails": [
+        {
+          "id": "x-a3e1",
+          "sender": "Grovewell Internet <support@grovewell.example>",
+          "to": ["Alex Morgan <me@example.com>"],
+          "subject": "Your plan price is changing",
+          "body": "From January 1, your internet plan will cost $65 a month.",
+          "received_at": "2026-11-12T10:00:00Z"
+        },
+        {
+          "id": "x-a3e2",
+          "sender": "Alex Morgan <me@example.com>",
+          "to": ["Grovewell Internet <support@grovewell.example>"],
+          "subject": "Re: Your plan price is changing",
+          "body": "Is there any way to keep my current price?",
+          "received_at": "2026-11-12T12:00:00Z"
+        },
+        {
+          "id": "x-a3e3",
+          "sender": "Grovewell Internet <support@grovewell.example>",
+          "to": ["Alex Morgan <me@example.com>"],
+          "subject": "Re: Your plan price is changing",
+          "body": "We can offer $55 a month for 12 months if you renew your contract. Reply to accept, or call us to discuss other options.",
+          "received_at": "2026-11-16T11:00:00Z"
+        }
+      ],
+      "summary": "Grovewell Internet told Alex the plan will cost $65 a month from January 1. Alex asked to keep the current price, and Grovewell offered $55 a month for 12 months with a renewed contract. Still open: Alex has to accept the offer or call Grovewell about other options.",
+      "suggested_reply": "Hello,\n\nThank you for the offer of $55 a month for 12 months. I'd like to think it over and will get back to you shortly.\n\nAlex Morgan"
+    }
+  ]
+}
