@@ -35,6 +35,8 @@ const opened = {
   ],
   assistant: { summary: "Ann proposes Friday at 3pm.", suggested_reply: "Friday at 3pm is great." },
   assistant_error: null,
+  saved_draft: null,
+  draft_outdated: false,
 };
 
 const LIST = "GET /topics/receipts/conversations?sort=priority";
@@ -292,16 +294,80 @@ describe("Revising and sending a reply", () => {
     expect(await within(banner).findByRole("link", { name: "Sign in with Google" })).toBeInTheDocument();
   });
 
-  it("discards the chat when the drawer closes", async () => {
-    const { drawer } = await openLoaded({ [DRAFTS]: { draft: "3pm works!" } });
+  it("saves the edited draft and chat when the drawer closes and brings them back on reopen", async () => {
+    const routes: Record<string, unknown> = {
+      [DRAFTS]: { draft: "3pm works!" },
+      "PUT /conversations/c1/draft": { status: 204, body: null },
+    };
+    const { api, drawer } = await openLoaded(routes);
     await instruct(drawer, "Shorter");
     await within(drawer).findByDisplayValue("3pm works!");
+    await userEvent.type(within(drawer).getByLabelText("Reply"), " See you.");
 
     await userEvent.click(within(drawer).getByRole("button", { name: /Close/ }));
-    const reopened = await openRow();
 
-    await within(reopened).findByText("Ann proposes Friday at 3pm.");
-    expect(within(reopened).queryByText("Shorter")).not.toBeInTheDocument();
-    expect(within(reopened).getByLabelText("Reply")).toHaveValue("Friday at 3pm is great.");
+    const saved = {
+      draft: "3pm works! See you.",
+      history: [
+        { role: "user", content: "Shorter" },
+        { role: "assistant", content: "3pm works!" },
+      ],
+      latest_email_id: "e2",
+    };
+    const saves = api.calls.filter((c) => c.method === "PUT" && c.path === "/conversations/c1/draft");
+    expect(saves.at(-1)?.body).toEqual(saved);
+
+    routes["GET /conversations/c1"] = { ...opened, saved_draft: saved };
+    const reopened = await openRow();
+    expect(await within(reopened).findByDisplayValue("3pm works! See you.")).toBeInTheDocument();
+    expect(within(reopened).getByText("Shorter")).toBeInTheDocument();
+    expect(within(reopened).queryByText(/new email arrived/)).not.toBeInTheDocument();
+  });
+
+  it("says a new email arrived after the draft was saved and can switch to the new suggestion", async () => {
+    const saved = { draft: "Old draft.", history: [{ role: "user", content: "Shorter" }], latest_email_id: "e1" };
+    renderApp({ "GET /conversations/c1": { ...opened, saved_draft: saved, draft_outdated: true } });
+    const drawer = await openRow();
+    await within(drawer).findByText("Ann proposes Friday at 3pm.");
+
+    expect(within(drawer).getByLabelText("Reply")).toHaveValue("Old draft.");
+    expect(within(drawer).getByRole("status")).toHaveTextContent("A new email arrived after you saved this draft.");
+
+    await userEvent.click(within(drawer).getByRole("button", { name: "Use new suggested reply" }));
+
+    expect(within(drawer).getByLabelText("Reply")).toHaveValue("Friday at 3pm is great.");
+    expect(within(drawer).queryByText("Shorter")).not.toBeInTheDocument();
+    expect(within(drawer).queryByText(/new email arrived/)).not.toBeInTheDocument();
+  });
+
+  it("saves the draft only when the drawer closes", async () => {
+    const { api, drawer } = await openLoaded({ "PUT /conversations/c1/draft": { status: 204, body: null } });
+    const saves = () => api.calls.filter((c) => c.method === "PUT");
+
+    await userEvent.type(within(drawer).getByLabelText("Reply"), " See you.");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(saves()).toHaveLength(0);
+
+    await userEvent.click(within(drawer).getByRole("button", { name: /Close/ }));
+    expect(saves().map((c) => c.body)).toEqual([
+      { draft: "Friday at 3pm is great. See you.", history: [], latest_email_id: "e2" },
+    ]);
+  });
+
+  it("saves nothing when an edit is undone before closing", async () => {
+    const { api, drawer } = await openLoaded({});
+
+    await userEvent.type(within(drawer).getByLabelText("Reply"), " x{Backspace}{Backspace}");
+    await userEvent.click(within(drawer).getByRole("button", { name: /Close/ }));
+
+    expect(api.calls.some((c) => c.method === "PUT")).toBe(false);
+  });
+
+  it("saves nothing when the drawer closes untouched", async () => {
+    const { api, drawer } = await openLoaded({});
+
+    await userEvent.click(within(drawer).getByRole("button", { name: /Close/ }));
+
+    expect(api.calls.some((c) => c.method === "PUT")).toBe(false);
   });
 });

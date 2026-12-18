@@ -1,17 +1,40 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../api/client";
-import { reviseDraft, sendReply, type ChatTurn } from "../api/conversations";
+import { reviseDraft, saveDraft, sendReply, type ChatTurn, type SavedDraft } from "../api/conversations";
 
 export type ReplyStatus = "editing" | "revising" | "confirming" | "sending" | "sent";
 
 const messageOf = (error: unknown) => (error instanceof ApiError ? error.message : "Couldn't reach the backend.");
 
-/** The draft, the revision chat and sending, all kept only while the drawer is open. */
-export function useReply(conversationId: string, suggestedReply: string, onAuthExpired: () => void) {
-  const [draft, setDraft] = useState(suggestedReply);
-  const [history, setHistory] = useState<ChatTurn[]>([]);
+/**
+ * The draft, the revision chat and sending. When the drawer closes, a changed draft is saved
+ * to the backend, so reopening the Conversation brings it back.
+ */
+export function useReply(
+  conversationId: string,
+  latestEmailId: string,
+  suggestedReply: string,
+  savedDraft: SavedDraft | null,
+  draftOutdated: boolean,
+  onAuthExpired: () => void,
+) {
+  const [draft, setDraft] = useState(savedDraft?.draft ?? suggestedReply);
+  const [history, setHistory] = useState<ChatTurn[]>(savedDraft?.history ?? []);
   const [status, setStatus] = useState<ReplyStatus>("editing");
   const [error, setError] = useState<string | null>(null);
+  const [outdated, setOutdated] = useState(draftOutdated);
+  const initial = useRef({ draft, history });
+  const latest = useRef({ draft, history });
+  latest.current = { draft, history };
+  const sent = useRef(false);
+
+  useEffect(
+    () => () => {
+      const changed = latest.current.draft !== initial.current.draft || latest.current.history !== initial.current.history;
+      if (changed && !sent.current) saveDraft(conversationId, { ...latest.current, latestEmailId }).catch(() => {});
+    },
+    [conversationId, latestEmailId],
+  );
 
   async function revise(instruction: string): Promise<boolean> {
     setStatus("revising");
@@ -33,9 +56,11 @@ export function useReply(conversationId: string, suggestedReply: string, onAuthE
     setStatus("sending");
     setError(null);
     try {
+      sent.current = true;
       await sendReply(conversationId, draft, replyAll);
       setStatus("sent");
     } catch (caught) {
+      sent.current = false;
       if (caught instanceof ApiError && caught.status === 401) onAuthExpired();
       setError(messageOf(caught));
       setStatus("editing");
@@ -50,6 +75,12 @@ export function useReply(conversationId: string, suggestedReply: string, onAuthE
     error,
     revise,
     send,
+    outdated,
+    takeSuggestion: () => {
+      setDraft(suggestedReply);
+      setHistory([]);
+      setOutdated(false);
+    },
     askToConfirm: () => setStatus("confirming"),
     cancel: () => setStatus("editing"),
   };

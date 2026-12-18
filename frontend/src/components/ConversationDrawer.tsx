@@ -51,7 +51,8 @@ function Placeholders() {
 }
 
 function Loaded({ conversation, onAuthExpired }: { conversation: OpenedConversation; onAuthExpired: () => void }) {
-  const { id, emails, assistant, assistantError, recipients, replyAllRecipients } = conversation;
+  const { id, emails, assistant, assistantError, savedDraft, draftOutdated, recipients, replyAllRecipients } =
+    conversation;
   return (
     <>
       <div className="summary">
@@ -76,7 +77,10 @@ function Loaded({ conversation, onAuthExpired }: { conversation: OpenedConversat
       ))}
       <ReplyComposer
         conversationId={id}
+        latestEmailId={emails.at(-1)?.id ?? ""}
         suggestedReply={assistant?.suggestedReply ?? ""}
+        savedDraft={savedDraft}
+        draftOutdated={draftOutdated}
         recipients={recipients}
         replyAllRecipients={replyAllRecipients}
         onAuthExpired={onAuthExpired}
