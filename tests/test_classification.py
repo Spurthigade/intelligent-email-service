@@ -54,11 +54,24 @@ async def test_classifies_the_first_email_into_a_topic_and_priority(
     assert result.topic == "receipts"
     assert result.priority is Priority.LOW
     [messages] = llm.calls
-    system, user = messages
+    system, *_, user = messages
     assert "- receipts: Order and payment confirmations." in system.content
     assert "Paid $20 for order 42" in user.content
     assert "Thanks" not in user.content
     assert NOW.isoformat() in user.content
+
+
+async def test_three_worked_examples_come_before_the_email(service, llm, first_email):
+    llm.script(CLASSIFICATION_PROMPT_KEY, reply("receipts", "low"))
+    email = (await first_email.get_conversation("c1")).first_email
+
+    await service.classify(email, TOPICS, reference_time=NOW)
+
+    [messages] = llm.calls
+    assert [m.role for m in messages] == ["system", *["user", "assistant"] * 3, "user"]
+    answers = [json.loads(m.content) for m in messages if m.role == "assistant"]
+    assert all(set(a) == {"topic", "priority"} for a in answers)
+    assert "Paid $20 for order 42" in messages[-1].content
 
 
 async def test_topic_outside_the_given_topics_fails_after_one_retry(

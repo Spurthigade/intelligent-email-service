@@ -67,6 +67,20 @@ def test_opening_returns_live_emails_summary_and_suggested_reply(client, mailbox
     assert body["assistant_error"] is None
 
 
+def test_the_request_names_the_owner_after_three_worked_examples(client, mailbox, llm):
+    add_thread(mailbox)
+    assist_with(llm)
+
+    client.get("/conversations/c1")
+
+    messages = llm.calls[-1]
+    assert [m.role for m in messages] == ["system", *["user", "assistant"] * 3, "user"]
+    assert messages[-1].content.startswith("Mailbox owner: me@example.com\n")
+    assert "3pm works." in messages[-1].content
+    replies = [json.loads(m.content)["suggested_reply"] for m in messages[2:-1:2]]
+    assert not any("Alex" in r for r in replies)
+
+
 def sync_into_receipts(client, llm) -> None:
     classify_as(llm, "receipts")
     client.post("/sync")

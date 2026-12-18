@@ -7,12 +7,21 @@ export type SyncState = {
   notice: string | null;
 };
 
-export function useSyncJob(onFinished: (job: SyncJob) => void) {
+const PROGRESS_INTERVAL_MS = 1000;
+
+const NO_COUNTS = "0/0/0";
+const counts = (job: SyncJob) => `${job.classified}/${job.failed}/${job.trashed}`;
+
+/** `onProgress` runs while a Sync is active, when its counts changed, at most once a second. */
+export function useSyncJob(onFinished: (job: SyncJob) => void, onProgress: () => void = () => {}) {
   const [state, setState] = useState<SyncState>({ job: null, loaded: false, notice: null });
   const onFinishedRef = useRef(onFinished);
+  const onProgressRef = useRef(onProgress);
   useEffect(() => {
     onFinishedRef.current = onFinished;
-  }, [onFinished]);
+    onProgressRef.current = onProgress;
+  }, [onFinished, onProgress]);
+  const lastProgress = useRef({ at: 0, counts: NO_COUNTS });
 
   useEffect(() => {
     let cancelled = false;
@@ -21,7 +30,17 @@ export function useSyncJob(onFinished: (job: SyncJob) => void) {
       .catch(() => !cancelled && setState((s) => ({ ...s, loaded: true, notice: "Couldn't load the Sync status." })));
     const unsubscribe = subscribeToSyncJobs((job) => {
       setState({ job, loaded: true, notice: null });
-      if (!isActive(job)) onFinishedRef.current(job);
+      if (!isActive(job)) {
+        onFinishedRef.current(job);
+        lastProgress.current = { at: 0, counts: NO_COUNTS };
+        return;
+      }
+      const now = Date.now();
+      const last = lastProgress.current;
+      if (counts(job) !== last.counts && now - last.at >= PROGRESS_INTERVAL_MS) {
+        lastProgress.current = { at: now, counts: counts(job) };
+        onProgressRef.current();
+      }
     });
     return () => {
       cancelled = true;

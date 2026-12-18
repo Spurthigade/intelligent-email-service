@@ -9,7 +9,7 @@ const PROVIDER_LABELS: Record<Provider, string> = {
 };
 
 const SUGGESTED_MODELS: Record<Provider, string[]> = {
-  ollama: ["qwen2.5:7b", "llama3.1:8b"],
+  ollama: ["gemma4:12b", "qwen2.5:7b", "llama3.1:8b"],
   anthropic: ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"],
   openai: ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol"],
 };

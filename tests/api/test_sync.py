@@ -8,14 +8,21 @@ from datetime import datetime, timedelta
 from fastapi.testclient import TestClient
 
 from intelligent_email_service.app import create_app
-from intelligent_email_service.llm.exceptions import LLMConnectionError
+from intelligent_email_service.db import connect
+from intelligent_email_service.llm.exceptions import (
+    LLMConnectionError,
+    LLMTimeoutError,
+)
 from intelligent_email_service.mailbox.base import (
     ConversationNotFoundError,
+    MailboxAuthError,
     MailboxError,
 )
 from intelligent_email_service.services.classification import (
     CLASSIFICATION_PROMPT_KEY,
 )
+from intelligent_email_service.services.sync import INTERRUPTED
+from intelligent_email_service.store import sync_jobs
 from tests.support import NOW
 
 TERMINAL = {"succeeded", "failed"}
@@ -349,3 +356,147 @@ def test_conversation_deleted_during_sync_is_skipped(deps, mailbox, llm):
             1,
         )
         assert conversation_ids(client, "other") == {"c1"}
+
+
+class OneBrokenConversationMailbox:
+    def __init__(self, mailbox, broken: str, error: Exception) -> None:
+        self.mailbox = mailbox
+        self.broken = broken
+        self.error = error
+
+    async def list_conversation_ids(self, *, since):
+        return await self.mailbox.list_conversation_ids(since=since)
+
+    async def get_conversation(self, conversation_id):
+        if conversation_id == self.broken:
+            raise self.error
+        return await self.mailbox.get_conversation(conversation_id)
+
+
+def test_one_conversation_error_does_not_stop_the_others_and_is_retried(
+    deps, mailbox, llm, clock
+):
+    classify_as(llm, "other")
+    for cid in ("c1", "bad", "c2"):
+        mailbox.add_email(cid, "a@example.com", "Hi", "Hi", NOW - timedelta(1))
+    flaky = OneBrokenConversationMailbox(mailbox, "bad", MailboxError("Gmail 503"))
+
+    with TestClient(create_app(replace(deps, mailbox=flaky))) as client:
+        client.post("/sync")
+        job = wait_for_sync(client)
+
+        assert (job["status"], job["classified"]) == ("failed", 2)
+        assert job["error"].startswith("1 Conversation(s) couldn't be synced")
+        assert job["error"].endswith("First error: Gmail 503")
+        assert conversation_ids(client, "other") == {"c1", "c2"}
+
+        flaky.broken = None
+        clock.now = NOW + timedelta(hours=1)
+        client.post("/sync")
+        job = wait_for_sync(client)
+
+    assert (job["status"], job["classified"]) == ("succeeded", 1)
+    assert conversation_ids(client, "other") == {"c1", "bad", "c2"}
+
+
+def test_rejected_gmail_login_stops_the_sync_at_once(deps, mailbox, llm):
+    classify_as(llm, "other")
+    mailbox.add_email("bad", "a@example.com", "Hi", "Hi", NOW - timedelta(1))
+    broken = OneBrokenConversationMailbox(
+        mailbox, "bad", MailboxAuthError("Sign in again")
+    )
+
+    with TestClient(create_app(replace(deps, mailbox=broken))) as client:
+        client.post("/sync")
+        job = wait_for_sync(client)
+
+    assert (job["status"], job["error"]) == ("failed", "Sign in again")
+
+
+def sync_at(client, clock, hours: int) -> dict:
+    clock.now = NOW + timedelta(hours=hours)
+    client.post("/sync")
+    return wait_for_sync(client)
+
+
+def test_model_error_on_the_third_sync_is_a_failed_classification(
+    client, mailbox, llm, clock
+):
+    llm.script(CLASSIFICATION_PROMPT_KEY, LLMTimeoutError("Ollama timed out"))
+    mailbox.add_email("c1", "a@example.com", "Huge", "Long", NOW - timedelta(1))
+
+    assert sync_at(client, clock, 0)["status"] == "failed"
+    assert sync_at(client, clock, 1)["status"] == "failed"
+    job = sync_at(client, clock, 2)
+
+    assert (job["status"], job["classified"], job["failed"]) == ("succeeded", 0, 1)
+    [row] = client.get("/topics/other/conversations").json()
+    assert (row["id"], row["classification_failed"]) == ("c1", True)
+    calls = len(llm.calls)
+    assert sync_at(client, clock, 3)["status"] == "succeeded"
+    assert len(llm.calls) == calls
+
+
+def test_sync_gives_up_on_a_conversation_gmail_fails_three_times(
+    deps, mailbox, llm, clock
+):
+    classify_as(llm, "other")
+    mailbox.add_email("c1", "a@example.com", "Hi", "Hi", NOW - timedelta(1))
+    mailbox.add_email("bad", "b@example.com", "Hi", "Hi", NOW - timedelta(1))
+    flaky = OneBrokenConversationMailbox(mailbox, "bad", MailboxError("Gmail 500"))
+
+    with TestClient(create_app(replace(deps, mailbox=flaky))) as client:
+        assert sync_at(client, clock, 0)["status"] == "failed"
+        assert sync_at(client, clock, 1)["status"] == "failed"
+        third = sync_at(client, clock, 2)
+        fourth = sync_at(client, clock, 3)
+
+        assert third["status"] == "succeeded"
+        assert third["error"] == (
+            "Gave up on 1 Conversation(s) after 3 tries. First error: Gmail 500"
+        )
+        assert datetime.fromisoformat(fourth["window_start"]) == clock.now - timedelta(
+            hours=1
+        )
+        assert conversation_ids(client, "other") == {"c1"}
+
+
+def test_stopping_the_app_mid_sync_marks_the_job_failed(deps, mailbox, llm):
+    classify_as(llm, "other")
+    mailbox.add_email("c1", "a@example.com", "Hi", "Hi", NOW - timedelta(1))
+    gated = GatedMailbox(mailbox)
+
+    with TestClient(create_app(replace(deps, mailbox=gated))) as client:
+        client.post("/sync")
+
+    job = sync_jobs.latest_job(deps.db)
+    assert (job.status, job.error) == ("failed", INTERRUPTED)
+    assert job.finished_at is not None
+
+
+def test_job_left_running_by_a_killed_app_is_failed_on_start(
+    tmp_path, deps, mailbox, llm, clock
+):
+    path = str(tmp_path / "app.sqlite3")
+    killed = connect(path)
+    sync_jobs.save_job(
+        killed,
+        sync_jobs.create_job(killed).model_copy(
+            update={"status": "running", "window_start": NOW - timedelta(3)}
+        ),
+    )
+    killed.close()
+    classify_as(llm, "other")
+    mailbox.add_email("c1", "a@example.com", "Hi", "Hi", NOW - timedelta(days=2))
+
+    with TestClient(create_app(replace(deps, db=connect(path)))) as client:
+        job = client.get("/sync/current").json()
+        assert (job["status"], job["error"]) == ("failed", INTERRUPTED)
+
+        clock.now = NOW + timedelta(hours=1)
+        client.post("/sync")
+        job = wait_for_sync(client)
+
+    assert job["status"] == "succeeded"
+    assert datetime.fromisoformat(job["window_start"]) == clock.now - timedelta(3)
+    assert job["fetched"] == 1

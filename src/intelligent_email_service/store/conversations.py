@@ -24,12 +24,14 @@ class ConversationRow(BaseModel):
 
 class KnownConversation(BaseModel):
     trashed: bool
+    trash_pending: bool
     latest_received_at: datetime
 
 
 def get_known(db: sqlite3.Connection, conversation_id: str) -> KnownConversation | None:
     row = db.execute(
-        "SELECT trashed, latest_received_at FROM conversations WHERE id = ?",
+        "SELECT trashed, trash_pending, latest_received_at FROM conversations"
+        " WHERE id = ?",
         (conversation_id,),
     ).fetchone()
     return None if row is None else KnownConversation.model_validate(dict(row))
@@ -45,30 +47,31 @@ def insert_classified(
     classified_at: datetime,
     trashed: bool = False,
 ) -> None:
+    """Insert without committing; a trashed Conversation starts trash-pending."""
     first, latest = conversation.first_email, conversation.latest_email
-    with db:
-        db.execute(
-            """
-            INSERT INTO conversations (id, topic, priority, classification_failed,
-                first_sender, subject, snippet, first_received_at,
-                latest_received_at, email_count, classified_at, trashed)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                conversation.id,
-                topic,
-                priority.value,
-                failed,
-                first.sender,
-                first.subject,
-                latest.snippet,
-                first.received_at.isoformat(),
-                latest.received_at.isoformat(),
-                len(conversation.emails),
-                classified_at.isoformat(),
-                trashed,
-            ),
-        )
+    db.execute(
+        """
+        INSERT INTO conversations (id, topic, priority, classification_failed,
+            first_sender, subject, snippet, first_received_at,
+            latest_received_at, email_count, classified_at, trashed, trash_pending)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            conversation.id,
+            topic,
+            priority.value,
+            failed,
+            first.sender,
+            first.subject,
+            latest.snippet,
+            first.received_at.isoformat(),
+            latest.received_at.isoformat(),
+            len(conversation.emails),
+            classified_at.isoformat(),
+            trashed,
+            trashed,
+        ),
+    )
 
 
 def mark_read(db: sqlite3.Connection, conversation_id: str) -> None:
@@ -78,18 +81,29 @@ def mark_read(db: sqlite3.Connection, conversation_id: str) -> None:
         )
 
 
-def update_metadata(db: sqlite3.Connection, conversation: Conversation) -> None:
+def update_metadata(
+    db: sqlite3.Connection, conversation: Conversation, *, trash_pending: bool
+) -> None:
+    """Update without committing."""
     latest = conversation.latest_email
+    db.execute(
+        "UPDATE conversations SET latest_received_at = ?, email_count = ?,"
+        " snippet = ?, trash_pending = trash_pending OR ? WHERE id = ?",
+        (
+            latest.received_at.isoformat(),
+            len(conversation.emails),
+            latest.snippet,
+            trash_pending,
+            conversation.id,
+        ),
+    )
+
+
+def clear_trash_pending(db: sqlite3.Connection, conversation_id: str) -> None:
     with db:
         db.execute(
-            "UPDATE conversations SET latest_received_at = ?, email_count = ?,"
-            " snippet = ? WHERE id = ?",
-            (
-                latest.received_at.isoformat(),
-                len(conversation.emails),
-                latest.snippet,
-                conversation.id,
-            ),
+            "UPDATE conversations SET trash_pending = 0 WHERE id = ?",
+            (conversation_id,),
         )
 
 
