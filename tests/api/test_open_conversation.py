@@ -2,8 +2,6 @@ import json
 from dataclasses import replace
 from datetime import timedelta
 
-from fastapi.testclient import TestClient
-
 from intelligent_email_service.app import create_app
 from intelligent_email_service.llm.exceptions import (
     LLMAuthenticationError,
@@ -14,7 +12,7 @@ from intelligent_email_service.services.conversations import (
     CONVERSATION_ASSISTANT_PROMPT_KEY,
 )
 from tests.api.test_sync import classify_as, wait_for_sync
-from tests.support import NOW
+from tests.support import NOW, LocalClient
 
 
 def assist_with(
@@ -43,9 +41,8 @@ def add_thread(mailbox) -> None:
     )
 
 
-def test_opening_returns_live_emails_summary_and_suggested_reply(client, mailbox, llm):
+def test_opening_returns_live_emails_without_asking_the_model(client, mailbox, llm):
     add_thread(mailbox)
-    assist_with(llm, "Ann proposes meeting Friday at 3pm.", "Friday at 3pm is great.")
 
     response = client.get("/conversations/c1")
 
@@ -60,18 +57,28 @@ def test_opening_returns_live_emails_summary_and_suggested_reply(client, mailbox
     ]
     assert body["emails"][0]["sender"] == "ann@example.com"
     assert body["recipients"] == {"to": ["ann@example.com"], "cc": []}
-    assert body["assistant"] == {
+    assert body["assistant"] is None
+    assert llm.calls == []
+
+
+def test_assistance_returns_the_summary_and_suggested_reply(client, mailbox, llm):
+    add_thread(mailbox)
+    assist_with(llm, "Ann proposes meeting Friday at 3pm.", "Friday at 3pm is great.")
+
+    response = client.post("/conversations/c1/assistance")
+
+    assert response.status_code == 200
+    assert response.json() == {
         "summary": "Ann proposes meeting Friday at 3pm.",
         "suggested_reply": "Friday at 3pm is great.",
     }
-    assert body["assistant_error"] is None
 
 
 def test_the_request_names_the_owner_after_three_worked_examples(client, mailbox, llm):
     add_thread(mailbox)
     assist_with(llm)
 
-    client.get("/conversations/c1")
+    client.post("/conversations/c1/assistance")
 
     messages = llm.calls[-1]
     assert [m.role for m in messages] == ["system", *["user", "assistant"] * 3, "user"]
@@ -101,7 +108,7 @@ def test_opening_marks_the_conversation_read_in_mailbox_and_table(client, mailbo
     assert row["is_read"] is True
 
 
-def test_summary_and_reply_are_generated_only_on_open(client, mailbox, llm):
+def test_summary_and_reply_are_generated_only_on_request(client, mailbox, llm):
     add_thread(mailbox)
     sync_into_receipts(client, llm)
     assert not any(
@@ -109,7 +116,7 @@ def test_summary_and_reply_are_generated_only_on_open(client, mailbox, llm):
     )
     assist_with(llm)
 
-    client.get("/conversations/c1")
+    client.post("/conversations/c1/assistance")
 
     assert CONVERSATION_ASSISTANT_PROMPT_KEY in llm.calls[-1][0].content
 
@@ -120,43 +127,40 @@ def test_opening_never_stores_email_bodies(client, deps, mailbox, llm):
     assist_with(llm, "Summary text.", "Reply text.")
 
     client.get("/conversations/c1")
+    client.post("/conversations/c1/assistance")
 
     dump = "\n".join(deps.db.iterdump())
     for text in ("Can we meet Friday?", "Which time?", "Summary text.", "Reply text."):
         assert text not in dump
 
 
-def test_model_unreachable_still_shows_emails_with_a_clear_error(client, mailbox, llm):
+def test_model_unreachable_is_a_clear_error(client, mailbox, llm):
     add_thread(mailbox)
     llm.script(CONVERSATION_ASSISTANT_PROMPT_KEY, LLMConnectionError("Ollama is down"))
 
-    response = client.get("/conversations/c1")
+    response = client.post("/conversations/c1/assistance")
 
-    assert response.status_code == 200
-    body = response.json()
-    assert len(body["emails"]) == 3
-    assert body["assistant"] is None
-    assert "Ollama is down" in body["assistant_error"]
-    assert mailbox.is_read("c1")
+    assert response.status_code == 502
+    assert "Ollama is down" in response.json()["detail"]
 
 
 def test_rejected_api_key_points_to_settings(client, mailbox, llm):
     add_thread(mailbox)
     llm.script(CONVERSATION_ASSISTANT_PROMPT_KEY, LLMAuthenticationError("401"))
 
-    body = client.get("/conversations/c1").json()
+    body = client.post("/conversations/c1/assistance").json()
 
-    assert "Settings" in body["assistant_error"]
+    assert "Settings" in body["detail"]
 
 
 def test_invalid_model_output_is_reported_as_an_error(client, mailbox, llm):
     add_thread(mailbox)
     llm.script(CONVERSATION_ASSISTANT_PROMPT_KEY, "not json")
 
-    body = client.get("/conversations/c1").json()
+    response = client.post("/conversations/c1/assistance")
 
-    assert body["assistant"] is None
-    assert body["assistant_error"]
+    assert response.status_code == 502
+    assert response.json()["detail"]
 
 
 class BrokenMailbox:
@@ -178,7 +182,7 @@ class BrokenMailbox:
 
 def open_with_broken_mailbox(deps, error: Exception):
     app = create_app(replace(deps, mailbox=BrokenMailbox(error)))
-    with TestClient(app) as broken:
+    with LocalClient(app) as broken:
         return broken.get("/conversations/c1")
 
 
@@ -217,7 +221,7 @@ def test_reopening_reuses_the_summary_and_reply_without_asking_the_model(
     add_thread(mailbox)
     assist_with(llm, "Ann proposes Friday.", "Friday works.")
 
-    client.get("/conversations/c1")
+    client.post("/conversations/c1/assistance")
     body = client.get("/conversations/c1").json()
 
     assert assistant_calls(llm) == 1
@@ -227,26 +231,26 @@ def test_reopening_reuses_the_summary_and_reply_without_asking_the_model(
 def test_a_new_email_or_another_model_asks_the_model_again(client, mailbox, llm):
     add_thread(mailbox)
     assist_with(llm, "First.", "First reply.")
-    client.get("/conversations/c1")
+    client.post("/conversations/c1/assistance")
 
     mailbox.add_email("c1", "ann@example.com", "Re: Meeting", "Or 4pm?", NOW)
     assist_with(llm, "Second.", "Second reply.")
-    assert client.get("/conversations/c1").json()["assistant"]["summary"] == "Second."
+    assert client.post("/conversations/c1/assistance").json()["summary"] == "Second."
 
     client.put("/settings/model", json={"provider": "ollama", "model": "other:1b"})
     assist_with(llm, "Third.", "Third reply.")
-    assert client.get("/conversations/c1").json()["assistant"]["summary"] == "Third."
+    assert client.post("/conversations/c1/assistance").json()["summary"] == "Third."
     assert assistant_calls(llm) == 3
 
 
 def test_a_failed_summary_is_not_remembered(client, mailbox, llm):
     add_thread(mailbox)
     llm.script(CONVERSATION_ASSISTANT_PROMPT_KEY, LLMConnectionError("down"))
-    client.get("/conversations/c1")
+    client.post("/conversations/c1/assistance")
 
     assist_with(llm, "Back up.", "Reply.")
 
-    assert client.get("/conversations/c1").json()["assistant"]["summary"] == "Back up."
+    assert client.post("/conversations/c1/assistance").json()["summary"] == "Back up."
 
 
 def latest_email_id(client) -> str:
@@ -291,3 +295,24 @@ def test_saved_draft_is_outdated_once_a_new_email_arrives(client, mailbox, llm):
     reopened = client.get("/conversations/c1").json()
 
     assert (reopened["saved_draft"], reopened["draft_outdated"]) == (saved, True)
+
+
+def test_a_new_unread_email_makes_the_conversation_unread_again(
+    client, mailbox, llm, clock
+):
+    add_thread(mailbox)
+    sync_into_receipts(client, llm)
+    client.get("/conversations/c1")
+    clock.now = NOW + timedelta(hours=1)
+    client.post("/conversations/c1/replies", json={"body": "Friday works."})
+    clock.now = NOW + timedelta(hours=2)
+    sync_into_receipts(client, llm)
+    [row] = client.get("/topics/receipts/conversations").json()
+    assert row["is_read"] is True
+
+    mailbox.add_email("c1", "ann@example.com", "Re: Meeting", "Or 4pm?", clock.now)
+    clock.now = NOW + timedelta(hours=3)
+    sync_into_receipts(client, llm)
+
+    [row] = client.get("/topics/receipts/conversations").json()
+    assert row["is_read"] is False

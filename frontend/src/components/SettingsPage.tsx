@@ -16,7 +16,7 @@ const SUGGESTED_MODELS: Record<Provider, string[]> = {
 
 type SaveState = { status: "idle" | "saving" | "saved" } | { status: "error"; message: string };
 
-export function SettingsPage() {
+export function SettingsPage({ onSaved }: { onSaved: () => void }) {
   const { saved, loadFailed, save } = useModelSettings();
 
   return (
@@ -27,7 +27,7 @@ export function SettingsPage() {
           Couldn't load model settings. Is the backend running?
         </p>
       )}
-      {saved && <ModelForm saved={saved} save={save} />}
+      {saved && <ModelForm saved={saved} save={save} onSaved={onSaved} />}
     </section>
   );
 }
@@ -35,9 +35,10 @@ export function SettingsPage() {
 type FormProps = {
   saved: ModelSettings;
   save: (provider: Provider, model: string, apiKey: string) => Promise<void>;
+  onSaved: () => void;
 };
 
-function ModelForm({ saved, save }: FormProps) {
+function ModelForm({ saved, save, onSaved }: FormProps) {
   const [provider, setProvider] = useState<Provider>(saved.provider);
   const [model, setModel] = useState(saved.model);
   const [apiKey, setApiKey] = useState("");
@@ -59,6 +60,7 @@ function ModelForm({ saved, save }: FormProps) {
       await save(provider, model.trim(), apiKey.trim());
       setApiKey("");
       setSaveState({ status: "saved" });
+      onSaved();
     } catch (error) {
       setSaveState({ status: "error", message: error instanceof Error ? error.message : "Couldn't save" });
     }

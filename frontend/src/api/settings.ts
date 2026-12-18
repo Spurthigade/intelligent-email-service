@@ -36,6 +36,15 @@ export function fetchModelSettings(): Promise<ModelSettings> {
   return request("GET", "/settings/model", parseModelSettings);
 }
 
+/** Why the active model can't be used right now, or null if it looks usable. */
+export function fetchModelProblem(): Promise<string | null> {
+  return request("GET", "/settings/model/status", (data) =>
+    isRecord(data) && (data.problem === null || typeof data.problem === "string")
+      ? data.problem
+      : invalid("model status"),
+  );
+}
+
 export function saveModel(provider: Provider, model: string): Promise<ModelSettings> {
   return request("PUT", "/settings/model", parseModelSettings, { provider, model });
 }

@@ -5,12 +5,11 @@ import time
 from dataclasses import replace
 from datetime import datetime, timedelta
 
-from fastapi.testclient import TestClient
-
 from intelligent_email_service.app import create_app
 from intelligent_email_service.db import connect
 from intelligent_email_service.llm.exceptions import (
     LLMConnectionError,
+    LLMModelNotFoundError,
     LLMTimeoutError,
 )
 from intelligent_email_service.mailbox.base import (
@@ -21,9 +20,9 @@ from intelligent_email_service.mailbox.base import (
 from intelligent_email_service.services.classification import (
     CLASSIFICATION_PROMPT_KEY,
 )
-from intelligent_email_service.services.sync import INTERRUPTED
+from intelligent_email_service.services.sync import INTERRUPTED, STOPPED
 from intelligent_email_service.store import sync_jobs
-from tests.support import NOW
+from tests.support import NOW, LocalClient
 
 TERMINAL = {"succeeded", "failed"}
 
@@ -231,7 +230,7 @@ def test_only_one_sync_job_runs_at_a_time(deps, mailbox, llm):
     mailbox.add_email("c1", "a@example.com", "Hi", "Hi", NOW - timedelta(1))
     gated = GatedMailbox(mailbox)
 
-    with TestClient(create_app(replace(deps, mailbox=gated))) as client:
+    with LocalClient(create_app(replace(deps, mailbox=gated))) as client:
         first = client.post("/sync")
         second = client.post("/sync")
 
@@ -292,7 +291,7 @@ def test_mailbox_error_fails_the_job_and_does_not_advance_the_window(
     mailbox.add_email("c1", "a@example.com", "Hi", "Hi", NOW - timedelta(days=2))
     broken = BrokenMailbox(mailbox)
 
-    with TestClient(create_app(replace(deps, mailbox=broken))) as client:
+    with LocalClient(create_app(replace(deps, mailbox=broken))) as client:
         client.post("/sync")
         job = wait_for_sync(client)
 
@@ -346,7 +345,7 @@ def test_conversation_deleted_during_sync_is_skipped(deps, mailbox, llm):
     mailbox.add_email("c1", "a@example.com", "Hi", "Hi", NOW - timedelta(days=1))
     vanishing = VanishingMailbox(mailbox, "gone")
 
-    with TestClient(create_app(replace(deps, mailbox=vanishing))) as client:
+    with LocalClient(create_app(replace(deps, mailbox=vanishing))) as client:
         client.post("/sync")
         job = wait_for_sync(client)
 
@@ -381,7 +380,7 @@ def test_one_conversation_error_does_not_stop_the_others_and_is_retried(
         mailbox.add_email(cid, "a@example.com", "Hi", "Hi", NOW - timedelta(1))
     flaky = OneBrokenConversationMailbox(mailbox, "bad", MailboxError("Gmail 503"))
 
-    with TestClient(create_app(replace(deps, mailbox=flaky))) as client:
+    with LocalClient(create_app(replace(deps, mailbox=flaky))) as client:
         client.post("/sync")
         job = wait_for_sync(client)
 
@@ -406,7 +405,7 @@ def test_rejected_gmail_login_stops_the_sync_at_once(deps, mailbox, llm):
         mailbox, "bad", MailboxAuthError("Sign in again")
     )
 
-    with TestClient(create_app(replace(deps, mailbox=broken))) as client:
+    with LocalClient(create_app(replace(deps, mailbox=broken))) as client:
         client.post("/sync")
         job = wait_for_sync(client)
 
@@ -445,7 +444,7 @@ def test_sync_gives_up_on_a_conversation_gmail_fails_three_times(
     mailbox.add_email("bad", "b@example.com", "Hi", "Hi", NOW - timedelta(1))
     flaky = OneBrokenConversationMailbox(mailbox, "bad", MailboxError("Gmail 500"))
 
-    with TestClient(create_app(replace(deps, mailbox=flaky))) as client:
+    with LocalClient(create_app(replace(deps, mailbox=flaky))) as client:
         assert sync_at(client, clock, 0)["status"] == "failed"
         assert sync_at(client, clock, 1)["status"] == "failed"
         third = sync_at(client, clock, 2)
@@ -466,7 +465,7 @@ def test_stopping_the_app_mid_sync_marks_the_job_failed(deps, mailbox, llm):
     mailbox.add_email("c1", "a@example.com", "Hi", "Hi", NOW - timedelta(1))
     gated = GatedMailbox(mailbox)
 
-    with TestClient(create_app(replace(deps, mailbox=gated))) as client:
+    with LocalClient(create_app(replace(deps, mailbox=gated))) as client:
         client.post("/sync")
 
     job = sync_jobs.latest_job(deps.db)
@@ -489,7 +488,7 @@ def test_job_left_running_by_a_killed_app_is_failed_on_start(
     classify_as(llm, "other")
     mailbox.add_email("c1", "a@example.com", "Hi", "Hi", NOW - timedelta(days=2))
 
-    with TestClient(create_app(replace(deps, db=connect(path)))) as client:
+    with LocalClient(create_app(replace(deps, db=connect(path)))) as client:
         job = client.get("/sync/current").json()
         assert (job["status"], job["error"]) == ("failed", INTERRUPTED)
 
@@ -500,3 +499,61 @@ def test_job_left_running_by_a_killed_app_is_failed_on_start(
     assert job["status"] == "succeeded"
     assert datetime.fromisoformat(job["window_start"]) == clock.now - timedelta(3)
     assert job["fetched"] == 1
+
+
+def test_missing_model_stops_every_sync_without_failing_classifications(
+    client, mailbox, llm, clock
+):
+    llm.script(CLASSIFICATION_PROMPT_KEY, LLMModelNotFoundError("No such model"))
+    mailbox.add_email("c1", "a@example.com", "Hi", "Hi", NOW - timedelta(1))
+
+    for hours in range(4):
+        job = sync_at(client, clock, hours)
+        assert (job["status"], job["error"]) == ("failed", "No such model")
+
+    assert conversation_ids(client, "other") == set()
+
+
+class SlowConversationMailbox(GatedMailbox):
+    """Hangs on `c2` until the gate opens."""
+
+    async def list_conversation_ids(self, *, since):
+        return await self.mailbox.list_conversation_ids(since=since)
+
+    async def get_conversation(self, conversation_id):
+        while conversation_id == "c2" and not self.gate.is_set():
+            await asyncio.sleep(0.005)
+        return await self.mailbox.get_conversation(conversation_id)
+
+
+def test_stopping_a_sync_keeps_what_is_done_and_the_next_sync_does_the_rest(
+    deps, mailbox, llm, clock
+):
+    classify_as(llm, "other")
+    for cid in ("c1", "c2"):
+        mailbox.add_email(cid, "a@example.com", "Hi", "Hi", NOW - timedelta(1))
+    slow = SlowConversationMailbox(mailbox)
+
+    with LocalClient(create_app(replace(deps, mailbox=slow))) as client:
+        client.post("/sync")
+        deadline = time.monotonic() + 5
+        while not conversation_ids(client, "other") and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+        stopped = client.post("/sync/stop").json()
+
+        assert (stopped["status"], stopped["error"]) == ("failed", STOPPED)
+        assert client.get("/sync/current").json() == stopped
+        assert conversation_ids(client, "other") == {"c1"}
+        slow.gate.set()
+        job = sync_at(client, clock, 1)
+        assert (job["status"], job["classified"]) == ("succeeded", 1)
+        assert conversation_ids(client, "other") == {"c1", "c2"}
+
+
+def test_stopping_when_nothing_runs_changes_nothing(client):
+    assert client.post("/sync/stop").json() is None
+    client.post("/sync")
+    job = wait_for_sync(client)
+
+    assert client.post("/sync/stop").json() == job

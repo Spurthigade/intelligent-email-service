@@ -33,7 +33,7 @@ SQLite, Pytest and Ruff.
 
 Start Ollama and download the primary model:
 
-    ollama pull qwen2.5:7b
+    ollama pull gemma4:12b
 
 ## Google sign-in setup (one time)
 

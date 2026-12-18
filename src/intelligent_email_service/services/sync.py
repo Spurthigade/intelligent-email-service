@@ -8,6 +8,7 @@ from intelligent_email_service.llm.exceptions import (
     LLMAuthenticationError,
     LLMConnectionError,
     LLMError,
+    LLMModelNotFoundError,
     LLMStructuredOutputError,
 )
 from intelligent_email_service.llm.structured import StructuredLLMClient
@@ -23,7 +24,7 @@ from intelligent_email_service.models.classification import (
     Topic,
 )
 from intelligent_email_service.models.digest import DigestEntry
-from intelligent_email_service.models.email import Email
+from intelligent_email_service.models.email import Conversation, Email
 from intelligent_email_service.services.classification import ClassificationService
 from intelligent_email_service.services.trash_digest import (
     TrashDigestWriter,
@@ -35,15 +36,22 @@ from intelligent_email_service.store import (
     sync_attempts,
     sync_jobs,
 )
+from intelligent_email_service.store.conversations import KnownConversation
 from intelligent_email_service.store.sync_jobs import SyncJob
 from intelligent_email_service.store.topics import load_topics
 
 FIRST_SYNC_WINDOW = timedelta(days=3)
 MAX_CONCURRENT_CONVERSATIONS = 4
 INTERRUPTED = "Interrupted: the app stopped during the Sync."
+STOPPED = "Stopped. The next Sync picks up the rest."
 FAILED_CLASSIFICATION = Classification(topic=OTHER_TOPIC, priority=Priority.LOW)
 # Errors that would hit every Conversation, so the Sync stops at once.
-STOPS_THE_SYNC = (MailboxAuthError, LLMAuthenticationError, LLMConnectionError)
+STOPS_THE_SYNC = (
+    MailboxAuthError,
+    LLMAuthenticationError,
+    LLMConnectionError,
+    LLMModelNotFoundError,
+)
 
 
 # On the last try, a model error is a Failed Classification instead of a retry.
@@ -80,6 +88,7 @@ class SyncJobs:
         self._classifier = ClassificationService(structured)
         self._digest_writer = TrashDigestWriter(structured)
         self._task: asyncio.Task[None] | None = None
+        self._job: SyncJob | None = None
         self._subscribers: set[asyncio.Queue[SyncJob]] = set()
 
     def fail_interrupted(self) -> None:
@@ -94,6 +103,7 @@ class SyncJobs:
         if self._task is not None and not self._task.done():
             return sync_jobs.latest_job(self._db), False
         job = sync_jobs.create_job(self._db)
+        self._job = job
         self._publish(job)
         self._task = asyncio.create_task(self._run(job))
         return job.model_copy(), True
@@ -106,10 +116,17 @@ class SyncJobs:
     def unsubscribe(self, queue: asyncio.Queue[SyncJob]) -> None:
         self._subscribers.discard(queue)
 
-    async def stop(self) -> None:
-        if self._task is not None:
-            self._task.cancel()
-            await asyncio.gather(self._task, return_exceptions=True)
+    async def stop(self, reason: str = INTERRUPTED) -> None:
+        """Stop the running Sync Job, if any; what it already synced is kept."""
+        task, job = self._task, self._job
+        if task is None or job is None:
+            return
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        if job.active:
+            job.status, job.error = "failed", reason
+            job.finished_at = self._clock()
+            self._publish(job)
 
     def _publish(self, job: SyncJob) -> None:
         sync_jobs.save_job(self._db, job)
@@ -126,11 +143,6 @@ class SyncJobs:
         try:
             await self._sync(job)
             job.status = "succeeded"
-        except asyncio.CancelledError:
-            job.status, job.error = "failed", INTERRUPTED
-            job.finished_at = self._clock()
-            self._publish(job)
-            raise
         except Exception as error:
             job.status = "failed"
             job.error = str(_first_cause(error))
@@ -141,6 +153,8 @@ class SyncJobs:
         assert job.window_start is not None
         topics = load_topics(self._db)
         ids = await self._mailbox.list_conversation_ids(since=job.window_start)
+        # Conversations an earlier Sync couldn't trash may be outside the window.
+        ids = list(dict.fromkeys([*ids, *conversations.trash_pending_ids(self._db)]))
         limit = asyncio.Semaphore(MAX_CONCURRENT_CONVERSATIONS)
 
         errors: list[Exception] = []
@@ -165,7 +179,11 @@ class SyncJobs:
                     ):
                         errors.append(error)
                     else:
-                        sync_attempts.clear(self._db, conversation_id)
+                        # Trashing is tried again on every Sync, so keep its count.
+                        if conversation_id not in conversations.trash_pending_ids(
+                            self._db
+                        ):
+                            sync_attempts.clear(self._db, conversation_id)
                         given_up.append(error)
                 self._publish(job)
 
@@ -189,29 +207,21 @@ class SyncJobs:
         try:
             conversation = await self._mailbox.get_conversation(conversation_id)
         except ConversationNotFoundError:
+            self._mark_trashed(job, conversation_id)
             return
         job.fetched += sum(
             email.received_at >= job.window_start for email in conversation.emails
         )
+        auto_trash = {topic.name: topic.auto_trash for topic in topics}
         known = conversations.get_known(self._db, conversation_id)
         if known is not None:
-            entries = []
-            if known.trashed:
-                new_emails = [
-                    email
-                    for email in conversation.emails
-                    if email.received_at > known.latest_received_at
-                ]
-                entries = [
-                    await self._entry_for(email, last_try) for email in new_emails
-                ]
-            with self._db:
-                conversations.update_metadata(
-                    self._db, conversation, trash_pending=bool(entries)
-                )
-                self._add_digest_entries(job, entries)
-            if known.trash_pending or entries:
-                await self._trash(conversation_id)
+            await self._sync_known(
+                job,
+                conversation,
+                known,
+                auto_trash=auto_trash.get(known.topic, False),
+                last_try=last_try,
+            )
             return
         now = self._clock()
         try:
@@ -223,7 +233,6 @@ class SyncJobs:
             raise
         except LLMError if last_try else LLMStructuredOutputError:
             result, failed = FAILED_CLASSIFICATION, True
-        auto_trash = {topic.name: topic.auto_trash for topic in topics}
         trashed = (
             not failed
             and auto_trash.get(result.topic, False)
@@ -244,24 +253,71 @@ class SyncJobs:
                 classified_at=now,
                 trashed=trashed,
             )
-            self._add_digest_entries(job, entries)
+            self._add_digest_entries(job, conversation_id, entries)
         if failed:
             job.failed += 1
         else:
             job.classified += 1
         if trashed:
-            await self._trash(conversation_id)
+            await self._trash(job, conversation_id)
 
-    def _add_digest_entries(self, job: SyncJob, entries: list[DigestEntry]) -> None:
+    async def _sync_known(
+        self,
+        job: SyncJob,
+        conversation: Conversation,
+        known: KnownConversation,
+        *,
+        auto_trash: bool,
+        last_try: bool,
+    ) -> None:
+        new = [
+            e for e in conversation.emails if e.received_at > known.latest_received_at
+        ]
+        new_unread = any(email.unread for email in new)
+        in_mailbox = [email for email in conversation.emails if not email.trashed]
+        restored = not known.trash_pending and any(
+            e.received_at <= known.latest_received_at for e in in_mailbox
+        )
+        trash = known.trashed and bool(in_mailbox) and auto_trash and not restored
+        entries = (
+            [await self._entry_for(e, last_try) for e in new if not e.trashed]
+            if trash
+            else []
+        )
+        with self._db:
+            conversations.update_metadata(
+                self._db,
+                conversation,
+                new_unread=new_unread,
+                trash_pending=bool(entries),
+            )
+            self._add_digest_entries(job, conversation.id, entries)
+            if known.trashed and in_mailbox and not trash:
+                conversations.show_again(self._db, conversation.id)
+                digests.drop_pending(self._db, conversation.id)
+        if trash:
+            await self._trash(job, conversation.id)
+        elif not in_mailbox:
+            self._mark_trashed(job, conversation.id)
+
+    def _add_digest_entries(
+        self, job: SyncJob, conversation_id: str, entries: list[DigestEntry]
+    ) -> None:
         """Saves one Digest entry per trashed email, in the caller's transaction."""
         if entries:
-            digests.add_entries(self._db, job.id, entries, created_at=self._clock())
-            job.trashed += len(entries)
+            digests.add_entries(
+                self._db, job.id, conversation_id, entries, created_at=self._clock()
+            )
 
-    async def _trash(self, conversation_id: str) -> None:
+    async def _trash(self, job: SyncJob, conversation_id: str) -> None:
         """Called after the record is saved, so a crash here is retried next Sync."""
         await self._mailbox.trash_conversation(conversation_id)
-        conversations.clear_trash_pending(self._db, conversation_id)
+        self._mark_trashed(job, conversation_id)
+
+    def _mark_trashed(self, job: SyncJob, conversation_id: str) -> None:
+        with self._db:
+            conversations.clear_trash_pending(self._db, conversation_id)
+            job.trashed += digests.mark_trashed(self._db, conversation_id)
 
     async def _entry_for(self, email: Email, last_try: bool) -> DigestEntry:
         try:

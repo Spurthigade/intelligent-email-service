@@ -1,8 +1,6 @@
 from dataclasses import replace
 from datetime import timedelta
 
-from fastapi.testclient import TestClient
-
 from intelligent_email_service.app import create_app
 from intelligent_email_service.mailbox.base import MailboxError
 from intelligent_email_service.mailbox.fake import SentReply
@@ -13,7 +11,7 @@ from tests.api.test_open_conversation import (
     sync_into_receipts,
 )
 from tests.api.test_sync import classify_as, wait_for_sync
-from tests.support import NOW
+from tests.support import NOW, LocalClient
 
 
 def send(client, conversation_id: str = "c1", body: str = "See you then.", **extra):
@@ -87,7 +85,7 @@ def test_unknown_conversation_is_not_found(client):
 
 def test_mailbox_unreachable_is_a_clear_error(deps):
     broken = replace(deps, mailbox=BrokenMailbox(MailboxError("Couldn't reach Gmail")))
-    with TestClient(create_app(broken)) as client:
+    with LocalClient(create_app(broken)) as client:
         response = send(client)
 
     assert response.status_code == 502

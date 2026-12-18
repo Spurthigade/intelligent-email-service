@@ -2,12 +2,12 @@ from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from fastapi.testclient import TestClient
 
 from intelligent_email_service.app import create_app
 from intelligent_email_service.auth.google import GMAIL_MODIFY_SCOPE
 from intelligent_email_service.auth.session import AuthRequiredError, AuthSession
 from tests.fake_google import CREDENTIALS, make_auth
+from tests.support import LocalClient
 
 REDIRECT_URI = "http://127.0.0.1:8000/auth/callback"
 
@@ -128,7 +128,7 @@ async def test_stays_signed_in_after_a_restart(deps, client, google, keychain, c
     sign_in(client, google)
 
     deps.auth = make_auth(keychain, google, clock)
-    with TestClient(create_app(deps)) as restarted:
+    with LocalClient(create_app(deps)) as restarted:
         assert restarted.get("/auth/status").json() == {"status": "signed_in"}
     assert await deps.auth.access_token()
     assert google.refreshes == 1
@@ -186,7 +186,7 @@ async def test_access_token_requires_sign_in(auth):
 
 def test_login_explains_when_the_google_client_file_is_missing(deps, keychain, clock):
     deps.auth = AuthSession(keychain, None, redirect_uri=REDIRECT_URI, clock=clock)
-    with TestClient(create_app(deps)) as client:
+    with LocalClient(create_app(deps)) as client:
         response = client.get("/auth/login", follow_redirects=False)
 
     assert response.status_code == 503

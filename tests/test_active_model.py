@@ -158,3 +158,41 @@ async def test_ollama_calls_wait_their_turn_instead_of_queueing_inside_ollama(ke
     await asyncio.gather(*(llm.chat(MESSAGES) for _ in range(4)))
 
     assert most_in_flight == 1
+
+
+def ollama_answering(handler) -> ProviderHttpClients:
+    client = httpx.AsyncClient(
+        base_url="http://ollama", transport=httpx.MockTransport(handler)
+    )
+    return ProviderHttpClients(ollama=client, anthropic=client, openai=client)
+
+
+async def problem_with(active: ModelSettings, http, keychain=None) -> str | None:
+    client = ActiveModelClient(
+        lambda: active, keychain or InMemoryKeychain(), http, Settings(_env_file=None)
+    )
+    return await client.problem()
+
+
+async def test_problem_says_how_to_download_a_missing_ollama_model():
+    gemma = ModelSettings(provider="ollama", model="gemma4:12b")
+
+    def installed(request: httpx.Request) -> httpx.Response:
+        assert json.loads(request.content) == {"model": "gemma4:12b"}
+        return httpx.Response(200, json={})
+
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    missing = ollama_answering(lambda _: httpx.Response(404, json={"error": "no"}))
+
+    assert await problem_with(gemma, ollama_answering(installed)) is None
+    assert "ollama pull gemma4:12b" in await problem_with(gemma, missing)
+    assert "isn't running" in await problem_with(gemma, ollama_answering(unreachable))
+
+
+async def test_problem_for_a_paid_provider_is_a_missing_api_key(http, keys):
+    claude = ModelSettings(provider="anthropic", model="claude-haiku-5-5")
+
+    assert await problem_with(claude, http, keys) is None
+    assert "No API key" in await problem_with(claude, http)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchCurrentSync, isActive, startSync, subscribeToSyncJobs, type SyncJob } from "../api/sync";
+import { fetchCurrentSync, isActive, startSync, stopSync, subscribeToSyncJobs, type SyncJob } from "../api/sync";
 
 export type SyncState = {
   job: SyncJob | null;
@@ -28,7 +28,7 @@ export function useSyncJob(onFinished: (job: SyncJob) => void, onProgress: () =>
     fetchCurrentSync()
       .then((job) => !cancelled && setState((s) => ({ ...s, job: s.job ?? job, loaded: true })))
       .catch(() => !cancelled && setState((s) => ({ ...s, loaded: true, notice: "Couldn't load the Sync status." })));
-    const unsubscribe = subscribeToSyncJobs((job) => {
+    const onJob = (job: SyncJob) => {
       setState({ job, loaded: true, notice: null });
       if (!isActive(job)) {
         onFinishedRef.current(job);
@@ -41,6 +41,12 @@ export function useSyncJob(onFinished: (job: SyncJob) => void, onProgress: () =>
         lastProgress.current = { at: now, counts: counts(job) };
         onProgressRef.current();
       }
+    };
+    const unsubscribe = subscribeToSyncJobs(onJob, () => {
+      fetchCurrentSync().then(
+        (job) => !cancelled && job && onJob(job),
+        () => {},
+      );
     });
     return () => {
       cancelled = true;
@@ -57,5 +63,14 @@ export function useSyncJob(onFinished: (job: SyncJob) => void, onProgress: () =>
     }
   }, []);
 
-  return { state, start };
+  const stop = useCallback(async () => {
+    try {
+      const job = await stopSync();
+      setState({ job, loaded: true, notice: null });
+    } catch {
+      setState((s) => ({ ...s, notice: "Couldn't stop the Sync." }));
+    }
+  }, []);
+
+  return { state, start, stop };
 }

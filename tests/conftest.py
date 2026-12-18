@@ -11,7 +11,7 @@ from intelligent_email_service.llm.fake import FakeLLMClient
 from intelligent_email_service.mailbox.fake import FakeMailbox
 from intelligent_email_service.models.settings import ModelSettings
 from tests.fake_google import FakeGoogle, make_auth
-from tests.support import FakeClock
+from tests.support import FakeClock, LocalClient
 
 
 @pytest.fixture
@@ -67,5 +67,5 @@ def deps(
 
 @pytest.fixture
 def client(deps: AppDeps) -> Iterator[TestClient]:
-    with TestClient(create_app(deps)) as test_client:
+    with LocalClient(create_app(deps)) as test_client:
         yield test_client

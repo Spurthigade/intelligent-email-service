@@ -13,7 +13,7 @@ const ollama = {
 describe("Settings page", () => {
   it("shows the active provider and model, with no API key field for Ollama", async () => {
     mockApi({ "GET /settings/model": ollama });
-    render(<SettingsPage />);
+    render(<SettingsPage onSaved={() => {}} />);
 
     expect(await screen.findByLabelText("Provider")).toHaveValue("ollama");
     expect(screen.getByLabelText("Model")).toHaveValue("qwen2.5:7b");
@@ -31,7 +31,7 @@ describe("Settings page", () => {
       "PUT /settings/api-keys/anthropic": { status: 204, body: undefined },
       "PUT /settings/model": saved,
     });
-    render(<SettingsPage />);
+    render(<SettingsPage onSaved={() => {}} />);
 
     await userEvent.selectOptions(await screen.findByLabelText("Provider"), "anthropic");
     expect(screen.getByLabelText("Model")).toHaveValue("claude-haiku-5-5");
@@ -53,7 +53,7 @@ describe("Settings page", () => {
       "GET /settings/model": { ...ollama, api_keys: { anthropic: false, openai: true } },
       "PUT /settings/model": { provider: "openai", model: "gpt-6.1-terra", api_keys: { anthropic: false, openai: true } },
     });
-    render(<SettingsPage />);
+    render(<SettingsPage onSaved={() => {}} />);
 
     await userEvent.selectOptions(await screen.findByLabelText("Provider"), "openai");
     await userEvent.clear(screen.getByLabelText("Model"));
@@ -71,7 +71,7 @@ describe("Settings page", () => {
       "GET /settings/model": ollama,
       "PUT /settings/model": { status: 409, body: { detail: "Save an API key for openai first" } },
     });
-    render(<SettingsPage />);
+    render(<SettingsPage onSaved={() => {}} />);
 
     await userEvent.selectOptions(await screen.findByLabelText("Provider"), "openai");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -81,7 +81,7 @@ describe("Settings page", () => {
 
   it("shows an error when settings can't be loaded", async () => {
     mockApi({ "GET /settings/model": { status: 500, body: { detail: "boom" } } });
-    render(<SettingsPage />);
+    render(<SettingsPage onSaved={() => {}} />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load model settings");
   });

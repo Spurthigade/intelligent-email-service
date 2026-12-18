@@ -36,6 +36,15 @@ async def put_model(body: ModelSettings, deps: Deps) -> ModelSettingsOut:
     return await _model_settings_out(deps)
 
 
+class ModelStatus(BaseModel):
+    problem: str | None
+
+
+@router.get("/model/status")
+async def get_model_status(deps: Deps) -> ModelStatus:
+    return ModelStatus(problem=await deps.model_problem())
+
+
 class ApiKeyIn(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 

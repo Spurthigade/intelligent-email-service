@@ -39,7 +39,7 @@ A Classification the agent could not produce. This includes a Conversation whose
 Pulling new Emails from the whole Mailbox (including Spam) and classifying any new Conversations.
 
 **Sync Job**
-One run of a Sync, with a status (`queued`, `running`, `succeeded`, `failed`) and counts of Emails fetched, classified, failed and trashed. Only one Sync Job runs at a time. A Sync Job that is still running when the app stops is marked `failed`. If some Conversations couldn't be synced, the others still are and the Sync Job fails, so the next Sync retries them. After 3 Syncs that failed on the same Conversation, the Sync gives up on it.
+One run of a Sync, with a status (`queued`, `running`, `succeeded`, `failed`) and counts of Emails fetched, classified, failed and trashed. Only one Sync Job runs at a time. A Sync Job that is still running when the app stops is marked `failed`. If some Conversations couldn't be synced, the others still are and the Sync Job fails, so the next Sync retries them. After 3 Syncs that failed on the same Conversation, the Sync gives up on it, except that a Conversation it couldn't trash is tried again on every Sync. The user can stop a running Sync Job: it is marked `failed`, what it already synced is kept, and the next Sync picks up the rest.
 
 **Sync Window**
 The range of Emails a Sync pulls, by received time: the last 3 days on the first Sync, and everything since the previous Sync after that.
@@ -47,10 +47,10 @@ The range of Emails a Sync pulls, by received time: the last 3 days on the first
 ## Cleanup
 
 **Auto-Trash**
-A setting on a Topic, off by default. During a Sync, Conversations classified into an Auto-Trash Topic are moved to Gmail Trash, unless their Priority is High. Changing it affects only Conversations synced afterwards. Trash is never permanent deletion.
+A setting on a Topic, off by default. During a Sync, Conversations classified into an Auto-Trash Topic are moved to Gmail Trash, unless their Priority is High. A Sync Job uses the settings from when it started, so a change applies from the next Sync. A new Email in an already trashed Conversation is trashed too, unless Auto-Trash is now off for its Topic or the user restored the Conversation in Gmail; then the Conversation is shown in its Topic again. Trash is never permanent deletion.
 
 **Trash Digest**
-A record produced by a Sync Job that trashed anything. It has one concise entry per trashed Email with the key facts, never the full content. Deleting a Trash Digest removes only the app's record.
+A record produced by a Sync Job that trashed anything. It has one concise entry per trashed Email with the key facts, never the full content. Entries are saved before Gmail is asked to trash, so an entry whose Email is still in Gmail is marked as not trashed yet. Deleting a Trash Digest removes only the app's record.
 
 ## Models
 

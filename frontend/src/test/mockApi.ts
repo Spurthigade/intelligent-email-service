@@ -27,6 +27,7 @@ export function mockApi(routes: Record<string, Route | unknown>) {
   const streams = new Set<FakeEventSource>();
   class FakeEventSource {
     onmessage: ((event: MessageEvent) => void) | null = null;
+    onopen: (() => void) | null = null;
     readonly path: string;
     constructor(url: string) {
       this.path = url.replace(/^\/api/, "");
@@ -46,6 +47,9 @@ export function mockApi(routes: Record<string, Route | unknown>) {
         }
       }
     },
+    open(path: string) {
+      for (const stream of streams) if (stream.path === path) stream.onopen?.();
+    },
     isOpen(path: string) {
       return [...streams].some((stream) => stream.path === path);
     },
@@ -60,5 +64,6 @@ function isRoute(value: unknown): value is Route {
 /** mockApi with a signed-in auth status, unless the routes set one. Mutating `routes` later still applies. */
 export function mockSignedInApi(routes: Record<string, unknown>) {
   routes["GET /auth/status"] ??= { status: "signed_in" };
+  routes["GET /settings/model/status"] ??= { problem: null };
   return mockApi(routes);
 }

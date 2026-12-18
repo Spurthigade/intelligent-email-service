@@ -8,6 +8,7 @@ import { Sidebar } from "./components/Sidebar";
 import { SyncStatusPanel } from "./components/SyncStatusPanel";
 import { TopicPage } from "./components/TopicPage";
 import { useAuth } from "./hooks/useAuth";
+import { useModelProblem } from "./hooks/useModelProblem";
 import { useSyncJob } from "./hooks/useSyncJob";
 import { useTopics } from "./hooks/useTopics";
 import type { View } from "./view";
@@ -15,13 +16,18 @@ import type { View } from "./view";
 export function App() {
   const { state, reload } = useTopics();
   const auth = useAuth();
+  const model = useModelProblem();
   const sync = useSyncJob(
     (job) => {
       void reload();
-      if (job.status === "failed") void auth.refresh();
+      if (job.status === "failed") {
+        void auth.refresh();
+        void model.refresh();
+      }
     },
     () => void reload(),
   );
+  const syncing = isActive(sync.state.job);
   const [selected, setSelected] = useState<View | null>(null);
   const [adding, setAdding] = useState(false);
   const topics = state.status === "loaded" ? state.topics : [];
@@ -33,9 +39,20 @@ export function App() {
       <header className="topbar">
         <strong>Inbox Organizer</strong>
         <AuthControls state={auth.state} onLogout={() => void auth.logout()}>
-          <button type="button" className="primary" onClick={() => void sync.start()}>
-            {isActive(sync.state.job) ? "Syncing…" : "Sync"}
+          {model.problem && !syncing && <span className="muted small">{model.problem}</span>}
+          <button
+            type="button"
+            className="primary"
+            disabled={syncing || model.problem !== null}
+            onClick={() => void sync.start()}
+          >
+            {syncing ? "Syncing…" : "Sync"}
           </button>
+          {syncing && (
+            <button type="button" onClick={() => void sync.stop()}>
+              Stop
+            </button>
+          )}
         </AuthControls>
       </header>
 
@@ -50,7 +67,7 @@ export function App() {
         )}
         {currentTopic && <TopicPage topic={currentTopic} onTopicChanged={reload} onAuthExpired={() => void auth.refresh()} />}
         {view?.kind === "digests" && <DigestsPage />}
-        {view?.kind === "settings" && <SettingsPage />}
+        {view?.kind === "settings" && <SettingsPage onSaved={() => void model.refresh()} />}
       </main>
 
       <SyncStatusPanel state={sync.state} />

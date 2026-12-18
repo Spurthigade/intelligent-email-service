@@ -17,6 +17,7 @@ const newerDetail = {
       subject: "Your receipt",
       received_at: "2026-12-10T08:00:00Z",
       summary: "Paid $12.40 for order #1234 on Dec 10.",
+      trash_pending: false,
     },
   ],
 };
@@ -46,6 +47,17 @@ describe("Trash Digests page", () => {
     expect(entry).toHaveTextContent("shop@example.com");
     expect(entry).toHaveTextContent("Your receipt");
     expect(entry).toHaveTextContent("Paid $12.40 for order #1234 on Dec 10.");
+  });
+
+  it("marks an entry whose Email is still in Gmail", async () => {
+    const [entry] = newerDetail.entries;
+    const pending = { ...newerDetail, entries: [{ ...entry, trash_pending: true }] };
+    mockApi({ "GET /digests": [newer], "GET /digests/2": pending });
+    render(<DigestsPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Show entries" }));
+
+    expect(await screen.findByRole("listitem")).toHaveTextContent("still in Gmail");
   });
 
   it("deletes a Digest after confirmation", async () => {

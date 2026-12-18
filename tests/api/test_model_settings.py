@@ -1,9 +1,8 @@
 from dataclasses import replace
 
-from fastapi.testclient import TestClient
-
 from intelligent_email_service.app import create_app
 from intelligent_email_service.db import connect
+from tests.support import LocalClient
 
 
 def test_ollama_is_the_default_model_with_no_api_keys_saved(client):
@@ -20,14 +19,14 @@ def test_ollama_is_the_default_model_with_no_api_keys_saved(client):
 def test_active_model_is_kept_across_restarts(tmp_path, deps):
     path = str(tmp_path / "app.sqlite3")
 
-    with TestClient(create_app(replace(deps, db=connect(path)))) as first:
+    with LocalClient(create_app(replace(deps, db=connect(path)))) as first:
         response = first.put(
             "/settings/model", json={"provider": "ollama", "model": "llama3.1:8b"}
         )
         assert response.status_code == 200
         assert response.json()["model"] == "llama3.1:8b"
 
-    with TestClient(create_app(replace(deps, db=connect(path)))) as second:
+    with LocalClient(create_app(replace(deps, db=connect(path)))) as second:
         active = second.get("/settings/model").json()
 
     assert (active["provider"], active["model"]) == ("ollama", "llama3.1:8b")

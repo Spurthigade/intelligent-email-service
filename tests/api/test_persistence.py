@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from intelligent_email_service.app import AppDeps, create_app
 from intelligent_email_service.db import connect
+from tests.support import LocalClient
 
 SEEDED = [
     "newsletters",
@@ -20,7 +21,7 @@ SEEDED = [
 
 
 def start(path: str, deps: AppDeps) -> TestClient:
-    return TestClient(create_app(replace(deps, db=connect(path))))
+    return LocalClient(create_app(replace(deps, db=connect(path))))
 
 
 def test_database_is_created_on_start_and_kept_across_restarts(tmp_path, deps):

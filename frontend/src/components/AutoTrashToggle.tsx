@@ -8,7 +8,7 @@ export function AutoTrashToggle({ topic, onChanged }: Props) {
 
   return (
     <div>
-      <label className="row small" title="Changes apply only to Conversations synced afterwards">
+      <label className="row small" title="Changes apply from the next Sync">
         <input type="checkbox" checked={topic.autoTrash} disabled={saving} onChange={toggle} />
         Auto-Trash
       </label>

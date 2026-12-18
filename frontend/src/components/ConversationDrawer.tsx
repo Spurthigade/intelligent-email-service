@@ -1,4 +1,5 @@
 import type { OpenedConversation } from "../api/conversations";
+import { useAssistance } from "../hooks/useAssistance";
 import { useOpenConversation } from "../hooks/useOpenConversation";
 import { ReplyComposer } from "./ReplyComposer";
 
@@ -30,37 +31,25 @@ export function ConversationDrawer({ id, subject, onClose, onOpened, onAuthExpir
           {state.message}
         </p>
       )}
-      {state.status === "loading" && <Placeholders />}
+      {state.status === "loading" && <p className="muted">Loading Emails…</p>}
       {conversation && <Loaded conversation={conversation} onAuthExpired={onAuthExpired} />}
     </aside>
   );
 }
 
-function Placeholders() {
-  return (
-    <>
-      <div className="summary">
-        <div className="label">Summary</div>
-        <span className="muted">Summarizing…</span>
-      </div>
-      <p className="muted">Loading Emails…</p>
-      <div className="label">Suggested reply</div>
-      <p className="muted">Drafting…</p>
-    </>
-  );
-}
-
 function Loaded({ conversation, onAuthExpired }: { conversation: OpenedConversation; onAuthExpired: () => void }) {
-  const { id, emails, assistant, assistantError, savedDraft, draftOutdated, recipients, replyAllRecipients } =
-    conversation;
+  const { id, emails, savedDraft, draftOutdated, recipients, replyAllRecipients } = conversation;
+  const assistance = useAssistance(id, conversation.assistant);
+  const suggestedReply = assistance.status === "loaded" ? assistance.assistance.suggestedReply : "";
   return (
     <>
       <div className="summary">
         <div className="label">Summary</div>
-        {assistant && <p>{assistant.summary}</p>}
-        {assistantError && (
+        {assistance.status === "loading" && <span className="muted">Summarizing…</span>}
+        {assistance.status === "loaded" && <p>{assistance.assistance.summary}</p>}
+        {assistance.status === "error" && (
           <p role="alert" className="error">
-            {assistantError}
+            {assistance.message}
           </p>
         )}
       </div>
@@ -75,16 +64,23 @@ function Loaded({ conversation, onAuthExpired }: { conversation: OpenedConversat
           <div className="email-body">{email.body}</div>
         </details>
       ))}
-      <ReplyComposer
-        conversationId={id}
-        latestEmailId={emails.at(-1)?.id ?? ""}
-        suggestedReply={assistant?.suggestedReply ?? ""}
-        savedDraft={savedDraft}
-        draftOutdated={draftOutdated}
-        recipients={recipients}
-        replyAllRecipients={replyAllRecipients}
-        onAuthExpired={onAuthExpired}
-      />
+      {assistance.status === "loading" && !savedDraft ? (
+        <>
+          <div className="label">Suggested reply</div>
+          <p className="muted">Drafting…</p>
+        </>
+      ) : (
+        <ReplyComposer
+          conversationId={id}
+          latestEmailId={emails.at(-1)?.id ?? ""}
+          suggestedReply={suggestedReply}
+          savedDraft={savedDraft}
+          draftOutdated={draftOutdated}
+          recipients={recipients}
+          replyAllRecipients={replyAllRecipients}
+          onAuthExpired={onAuthExpired}
+        />
+      )}
     </>
   );
 }

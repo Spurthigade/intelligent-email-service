@@ -12,6 +12,7 @@ from intelligent_email_service.api import (
     topics,
 )
 from intelligent_email_service.api.deps import AppDeps
+from intelligent_email_service.api.local_only import LocalOnlyMiddleware
 from intelligent_email_service.services.sync import SyncJobs
 
 __all__ = ["AppDeps", "create_app"]
@@ -27,6 +28,7 @@ def create_app(deps: AppDeps) -> FastAPI:
         await sync_jobs.stop()
 
     app = FastAPI(title="Inbox Organizer", lifespan=lifespan)
+    app.add_middleware(LocalOnlyMiddleware, frontend_url=deps.frontend_url)
     app.state.deps = deps
     app.state.sync_jobs = sync_jobs
     app.include_router(auth.router)
