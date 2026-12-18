@@ -32,8 +32,11 @@ export function useReply(
     if (pending && !sent.current) saveDraft(pending.id, pending.saved).catch(() => {});
   });
 
+  const touched = useRef(false);
+
   useEffect(() => {
-    if (draft === initial.current.draft && history === initial.current.history) return;
+    if (!touched.current && draft === initial.current.draft && history === initial.current.history) return;
+    touched.current = true;
     unsaved.current = { id: conversationId, saved: { draft, history } };
     const timer = setTimeout(flush.current, SAVE_DELAY_MS);
     return () => clearTimeout(timer);

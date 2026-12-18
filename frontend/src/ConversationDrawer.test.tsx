@@ -321,6 +321,16 @@ describe("Revising and sending a reply", () => {
     expect(within(reopened).getByText("Shorter")).toBeInTheDocument();
   });
 
+  it("saves the draft as it ends up when an edit is undone before closing", async () => {
+    const { api, drawer } = await openLoaded({ "PUT /conversations/c1/draft": { status: 204, body: null } });
+
+    await userEvent.type(within(drawer).getByLabelText("Reply"), " x{Backspace}{Backspace}");
+    await userEvent.click(within(drawer).getByRole("button", { name: /Close/ }));
+
+    const saves = api.calls.filter((c) => c.method === "PUT");
+    expect(saves.at(-1)?.body).toEqual({ draft: "Friday at 3pm is great.", history: [] });
+  });
+
   it("saves nothing when the drawer closes untouched", async () => {
     const { api, drawer } = await openLoaded({});
 
