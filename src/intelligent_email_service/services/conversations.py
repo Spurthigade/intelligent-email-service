@@ -10,7 +10,11 @@ from intelligent_email_service.llm.exceptions import (
 )
 from intelligent_email_service.llm.structured import StructuredLLMClient
 from intelligent_email_service.mailbox.base import Mailbox
-from intelligent_email_service.models.email import Recipients, reply_recipients
+from intelligent_email_service.models.email import (
+    Conversation,
+    Recipients,
+    reply_recipients,
+)
 from intelligent_email_service.models.llm import ChatMessage
 from intelligent_email_service.models.settings import ModelSettings
 from intelligent_email_service.prompts.conversation import (
@@ -29,6 +33,7 @@ __all__ = [
     "ConversationMemory",
     "OpenedConversation",
     "SavedDraft",
+    "assist",
     "open_conversation",
     "revise_draft",
 ]
@@ -103,7 +108,6 @@ class OpenedConversation(BaseModel):
     reply_all_recipients: Recipients
     emails: list[EmailView]
     assistant: Assistance | None
-    assistant_error: str | None
     saved_draft: SavedDraft | None
     draft_outdated: bool
 
@@ -111,39 +115,20 @@ class OpenedConversation(BaseModel):
 async def open_conversation(
     db: sqlite3.Connection,
     mailbox: Mailbox,
-    llm: LLMClient,
     memory: ConversationMemory,
     model: ModelSettings,
     conversation_id: str,
 ) -> OpenedConversation:
-    """Fetches the Conversation live, marks it read and drafts a reply.
+    """Fetches the Conversation live and marks it read, without asking the model.
 
-    The summary and reply are reused from `memory` while the latest email and
-    the model are unchanged. Mailbox errors propagate; model errors are
-    reported in `assistant_error`.
+    `assistant` is set only if `memory` still has it; otherwise call `assist`.
+    Mailbox errors propagate.
     """
     conversation = await mailbox.get_conversation(conversation_id)
     await mailbox.mark_read(conversation_id)
     mark_read(db, conversation_id)
     own_address = await mailbox.own_address()
     latest = conversation.latest_email
-
-    key = (latest.id, model.provider, model.model)
-    assistant, error = memory.assistance(conversation.id, key), None
-    if assistant is None:
-        try:
-            messages = with_examples(
-                build_conversation_messages(conversation, own_address),
-                conversation_shots(),
-            )
-            result = await StructuredLLMClient(llm).generate(messages, Assistance)
-            assistant = result.data
-            memory.remember_assistance(conversation.id, key, assistant)
-        except LLMAuthenticationError:
-            error = API_KEY_REJECTED
-        except LLMError as exc:
-            error = f"Couldn't get a summary and reply from the model: {exc}"
-
     saved = memory.draft(conversation.id)
     return OpenedConversation(
         id=conversation.id,
@@ -151,11 +136,47 @@ async def open_conversation(
         recipients=reply_recipients(latest, own_address, reply_all=False),
         reply_all_recipients=reply_recipients(latest, own_address, reply_all=True),
         emails=[EmailView.model_validate(e.model_dump()) for e in conversation.emails],
-        assistant=assistant,
-        assistant_error=error,
+        assistant=memory.assistance(conversation.id, _memory_key(conversation, model)),
         saved_draft=saved,
         draft_outdated=saved is not None and saved.latest_email_id != latest.id,
     )
+
+
+def _memory_key(conversation: Conversation, model: ModelSettings) -> tuple[str, ...]:
+    return (conversation.latest_email.id, model.provider, model.model)
+
+
+async def assist(
+    mailbox: Mailbox,
+    llm: LLMClient,
+    memory: ConversationMemory,
+    model: ModelSettings,
+    conversation_id: str,
+) -> Assistance:
+    """The summary and suggested reply, reused while the latest email and the model
+    are unchanged.
+
+    Mailbox errors propagate; model errors raise `ModelError`.
+    """
+    conversation = await mailbox.get_conversation(conversation_id)
+    key = _memory_key(conversation, model)
+    remembered = memory.assistance(conversation_id, key)
+    if remembered is not None:
+        return remembered
+    messages = with_examples(
+        build_conversation_messages(conversation, await mailbox.own_address()),
+        conversation_shots(),
+    )
+    try:
+        result = await StructuredLLMClient(llm).generate(messages, Assistance)
+    except LLMAuthenticationError:
+        raise ModelError(API_KEY_REJECTED) from None
+    except LLMError as exc:
+        raise ModelError(
+            f"Couldn't get a summary and reply from the model: {exc}"
+        ) from None
+    memory.remember_assistance(conversation_id, key, result.data)
+    return result.data
 
 
 async def revise_draft(

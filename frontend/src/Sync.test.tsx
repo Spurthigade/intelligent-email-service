@@ -150,4 +150,52 @@ describe("Sync", () => {
     expect(await within(banner).findByRole("link", { name: "Sign in with Google" })).toBeInTheDocument();
     expect(banner).toHaveTextContent("Your Google sign-in expired");
   });
+
+  it("can't start a Sync until the model is downloaded, and re-checks when I come back", async () => {
+    const routes: Record<string, unknown> = {
+      "GET /topics": topics,
+      "GET /sync/current": null,
+      "GET /settings/model/status": { problem: "gemma4:12b isn't downloaded. Run: ollama pull gemma4:12b" },
+    };
+    mockApi(routes);
+    render(<App />);
+
+    expect(await screen.findByText(/ollama pull gemma4:12b/)).toBeInTheDocument();
+    expect(syncButton()).toBeDisabled();
+
+    routes["GET /settings/model/status"] = { problem: null };
+    act(() => void window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(syncButton()).toBeEnabled());
+    expect(screen.queryByText(/ollama pull/)).not.toBeInTheDocument();
+  });
+
+  it("stops a running Sync", async () => {
+    const { calls } = mockApi({
+      "GET /topics": topics,
+      "GET /sync/current": job({ status: "running" }),
+      "POST /sync/stop": job({ status: "failed", error: "Stopped. The next Sync picks up the rest." }),
+    });
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+
+    expect(calls).toContainEqual(expect.objectContaining({ method: "POST", path: "/sync/stop" }));
+    expect(await within(panel()).findByText(/Stopped\./)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+    expect(syncButton()).toBeEnabled();
+  });
+
+  it("catches up after the backend restarted during a Sync", async () => {
+    const routes: Record<string, unknown> = { "GET /topics": topics, "GET /sync/current": job({ status: "running" }) };
+    const { sse } = mockApi(routes);
+    render(<App />);
+    await screen.findByRole("button", { name: "Stop" });
+    act(() => sse.open("/sync/events"));
+
+    routes["GET /sync/current"] = job({ status: "failed", error: "Interrupted" });
+    act(() => sse.open("/sync/events"));
+
+    expect(await within(panel()).findByText("Interrupted")).toBeInTheDocument();
+    expect(syncButton()).toBeEnabled();
+  });
 });

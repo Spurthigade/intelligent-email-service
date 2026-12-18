@@ -34,7 +34,6 @@ const opened = {
     email("e2", "ann@example.com", "3pm works.", "2026-12-09T10:00:00Z"),
   ],
   assistant: { summary: "Ann proposes Friday at 3pm.", suggested_reply: "Friday at 3pm is great." },
-  assistant_error: null,
   saved_draft: null,
   draft_outdated: false,
 };
@@ -67,12 +66,16 @@ async function openRow() {
 }
 
 describe("Conversation drawer", () => {
-  it("opens from a row with the summary, the Emails and a suggested reply to the sender", async () => {
-    renderApp({ "GET /conversations/c1": opened });
-    const release = holdRequests("/conversations/c1");
+  it("shows the Emails at once, then the summary and a suggested reply to the sender", async () => {
+    renderApp({
+      "GET /conversations/c1": { ...opened, assistant: null },
+      "POST /conversations/c1/assistance": opened.assistant,
+    });
+    const release = holdRequests("/conversations/c1/assistance");
 
     const drawer = await openRow();
 
+    expect(await within(drawer).findByText("3pm works.")).toBeInTheDocument();
     expect(within(drawer).getByText("Summarizing…")).toBeInTheDocument();
     expect(within(drawer).getByText("Drafting…")).toBeInTheDocument();
     release();
@@ -113,10 +116,10 @@ describe("Conversation drawer", () => {
 
   it("shows the Emails with a clear error and an empty reply when the model is unreachable", async () => {
     renderApp({
-      "GET /conversations/c1": {
-        ...opened,
-        assistant: null,
-        assistant_error: "Couldn't get a summary and reply from the model: Ollama is down",
+      "GET /conversations/c1": { ...opened, assistant: null },
+      "POST /conversations/c1/assistance": {
+        status: 502,
+        body: { detail: "Couldn't get a summary and reply from the model: Ollama is down" },
       },
     });
 

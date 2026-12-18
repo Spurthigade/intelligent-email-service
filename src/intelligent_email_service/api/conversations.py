@@ -13,10 +13,12 @@ from intelligent_email_service.mailbox.base import (
 )
 from intelligent_email_service.models.llm import ChatMessage
 from intelligent_email_service.services.conversations import (
+    Assistance,
     ModelError,
     OpenedConversation,
     Revision,
     SavedDraft,
+    assist,
     open_conversation,
     revise_draft,
 )
@@ -60,11 +62,25 @@ async def get_conversation(conversation_id: str, deps: Deps) -> OpenedConversati
         return await open_conversation(
             deps.db,
             deps.mailbox,
-            deps.llm,
             deps.memory,
             deps.active_model(),
             conversation_id,
         )
+
+
+@router.post("/conversations/{conversation_id}/assistance")
+async def post_assistance(conversation_id: str, deps: Deps) -> Assistance:
+    with mailbox_errors("open the Conversation"):
+        try:
+            return await assist(
+                deps.mailbox,
+                deps.llm,
+                deps.memory,
+                deps.active_model(),
+                conversation_id,
+            )
+        except ModelError as exc:
+            raise HTTPException(502, str(exc)) from None
 
 
 @router.put("/conversations/{conversation_id}/draft", status_code=204)

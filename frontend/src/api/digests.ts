@@ -2,7 +2,7 @@ import { invalid, isRecord, request } from "./client";
 
 export type DigestSummary = { id: number; syncJobId: number; createdAt: string; entryCount: number };
 
-export type DigestEntry = { id: number; sender: string; subject: string; receivedAt: string; summary: string };
+export type DigestEntry = { id: number; sender: string; subject: string; receivedAt: string; summary: string; trashPending: boolean };
 
 function parseSummary(data: unknown): DigestSummary {
   if (
@@ -24,7 +24,8 @@ function parseEntry(data: unknown): DigestEntry {
     typeof data.sender !== "string" ||
     typeof data.subject !== "string" ||
     typeof data.received_at !== "string" ||
-    typeof data.summary !== "string"
+    typeof data.summary !== "string" ||
+    typeof data.trash_pending !== "boolean"
   ) {
     return invalid("Trash Digest entry");
   }
@@ -34,6 +35,7 @@ function parseEntry(data: unknown): DigestEntry {
     subject: data.subject,
     receivedAt: data.received_at,
     summary: data.summary,
+    trashPending: data.trash_pending,
   };
 }
 

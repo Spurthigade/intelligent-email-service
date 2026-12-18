@@ -112,7 +112,9 @@ class GmailMailbox:
         reply = _build_reply(_headers(latest), body, recipients)
         raw = base64.urlsafe_b64encode(reply.as_bytes()).decode()
         payload = {"raw": raw, "threadId": conversation_id}
-        await self._request("POST", "/messages/send", MESSAGES_SEND_UNITS, json=payload)
+        await self._request(
+            "POST", "/messages/send", MESSAGES_SEND_UNITS, backoff=(), json=payload
+        )
 
     async def mark_read(self, conversation_id: str) -> None:
         await self._request(
@@ -145,14 +147,23 @@ class GmailMailbox:
         return messages
 
     async def _request(
-        self, method: str, path: str, quota_units: int, **kwargs: Any
+        self,
+        method: str,
+        path: str,
+        quota_units: int,
+        *,
+        backoff: tuple[float, ...] = BACKOFF_SECONDS,
+        **kwargs: Any,
     ) -> Any:
-        """Calls Gmail; `quota_units` is the method's cost on Gmail's quota page."""
+        """Calls Gmail; `quota_units` is the method's cost on Gmail's quota page.
+
+        Sending passes an empty `backoff`: a retry could send the reply twice.
+        """
         request = (method, path, quota_units, kwargs)
         response = await self._send(*request)
         if response.status_code == 401:
             response = await self._send(*request, force_refresh=True)
-        for delay in BACKOFF_SECONDS:
+        for delay in backoff:
             if not _is_retryable(response):
                 break
             await self._sleep(delay)
@@ -291,6 +302,7 @@ def _build_reply(
 def _to_email(message: dict[str, Any], conversation_id: str) -> Email:
     headers = _headers(message)
     received_ms = int(message["internalDate"])
+    labels = message.get("labelIds", [])
     return Email(
         id=message["id"],
         conversation_id=conversation_id,
@@ -302,6 +314,8 @@ def _to_email(message: dict[str, Any], conversation_id: str) -> Email:
         body=_body(message["payload"]),
         snippet=html.unescape(message.get("snippet", "")),
         received_at=datetime.fromtimestamp(received_ms / 1000, UTC),
+        trashed="TRASH" in labels,
+        unread="UNREAD" in labels,
     )
 
 

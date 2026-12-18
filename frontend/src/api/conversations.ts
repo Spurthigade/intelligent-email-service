@@ -85,8 +85,8 @@ export type OpenedConversation = {
   recipients: Recipients;
   replyAllRecipients: Recipients;
   emails: ConversationEmail[];
+  /** Set only when the backend still remembers it; otherwise ask with `requestAssistance`. */
   assistant: Assistance | null;
-  assistantError: string | null;
   savedDraft: SavedDraft | null;
   /** A new email arrived after the draft was saved. */
   draftOutdated: boolean;
@@ -119,8 +119,7 @@ function parseEmail(data: unknown): ConversationEmail {
   };
 }
 
-function parseAssistance(data: unknown): Assistance | null {
-  if (data === null) return null;
+function parseAssistance(data: unknown): Assistance {
   if (!isRecord(data) || typeof data.summary !== "string" || typeof data.suggested_reply !== "string") {
     return invalid("summary");
   }
@@ -155,7 +154,6 @@ function parseOpenedConversation(data: unknown): OpenedConversation {
     typeof data.id !== "string" ||
     typeof data.subject !== "string" ||
     !Array.isArray(data.emails) ||
-    !(data.assistant_error === null || typeof data.assistant_error === "string") ||
     typeof data.draft_outdated !== "boolean"
   ) {
     return invalid("Conversation");
@@ -166,16 +164,20 @@ function parseOpenedConversation(data: unknown): OpenedConversation {
     recipients: parseRecipients(data.recipients),
     replyAllRecipients: parseRecipients(data.reply_all_recipients),
     emails: data.emails.map(parseEmail),
-    assistant: parseAssistance(data.assistant),
-    assistantError: data.assistant_error,
+    assistant: data.assistant === null ? null : parseAssistance(data.assistant),
     savedDraft: parseSavedDraft(data.saved_draft),
     draftOutdated: data.draft_outdated,
   };
 }
 
-/** Fetches the Conversation live, marks it read, and generates its summary and suggested reply. */
+/** Fetches the Conversation live and marks it read, without waiting for the model. */
 export function openConversation(id: string): Promise<OpenedConversation> {
   return request("GET", `/conversations/${encodeURIComponent(id)}`, parseOpenedConversation);
+}
+
+/** Asks the model for the summary and suggested reply. */
+export function requestAssistance(id: string): Promise<Assistance> {
+  return request("POST", `/conversations/${encodeURIComponent(id)}/assistance`, parseAssistance);
 }
 
 /** Asks the model for a new draft; the server keeps nothing, so the client sends the whole chat. */

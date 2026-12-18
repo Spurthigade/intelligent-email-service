@@ -15,6 +15,7 @@ class DigestSummary(BaseModel):
 
 class StoredDigestEntry(DigestEntry):
     id: int
+    trash_pending: bool
 
 
 class Digest(BaseModel):
@@ -27,11 +28,12 @@ class Digest(BaseModel):
 def add_entries(
     db: sqlite3.Connection,
     sync_job_id: int,
+    conversation_id: str,
     entries: list[DigestEntry],
     *,
     created_at: datetime,
 ) -> None:
-    """Add entries to the Sync Job's Digest, creating it; doesn't commit."""
+    """Add entries, still to be trashed, to the Sync Job's Digest; doesn't commit."""
     row = db.execute(
         "SELECT id FROM trash_digests WHERE sync_job_id = ?", (sync_job_id,)
     ).fetchone()
@@ -44,12 +46,41 @@ def add_entries(
         digest_id = row["id"]
     db.executemany(
         "INSERT INTO trash_digest_entries"
-        " (digest_id, sender, subject, received_at, summary)"
-        " VALUES (?, ?, ?, ?, ?)",
+        " (digest_id, conversation_id, trash_pending, sender, subject, received_at,"
+        " summary) VALUES (?, ?, 1, ?, ?, ?, ?)",
         [
-            (digest_id, e.sender, e.subject, e.received_at.isoformat(), e.summary)
+            (
+                digest_id,
+                conversation_id,
+                e.sender,
+                e.subject,
+                e.received_at.isoformat(),
+                e.summary,
+            )
             for e in entries
         ],
+    )
+
+
+def mark_trashed(db: sqlite3.Connection, conversation_id: str) -> int:
+    """Mark the Conversation's entries as trashed; returns how many. Doesn't commit."""
+    return db.execute(
+        "UPDATE trash_digest_entries SET trash_pending = 0"
+        " WHERE conversation_id = ? AND trash_pending = 1",
+        (conversation_id,),
+    ).rowcount
+
+
+def drop_pending(db: sqlite3.Connection, conversation_id: str) -> None:
+    """Remove entries for Emails that were never trashed. Doesn't commit."""
+    db.execute(
+        "DELETE FROM trash_digest_entries"
+        " WHERE conversation_id = ? AND trash_pending = 1",
+        (conversation_id,),
+    )
+    db.execute(
+        "DELETE FROM trash_digests"
+        " WHERE id NOT IN (SELECT digest_id FROM trash_digest_entries)"
     )
 
 
@@ -72,7 +103,8 @@ def get_digest(db: sqlite3.Connection, digest_id: int) -> Digest | None:
     if row is None:
         return None
     entries = db.execute(
-        "SELECT id, sender, subject, received_at, summary FROM trash_digest_entries"
+        "SELECT id, sender, subject, received_at, summary, trash_pending"
+        " FROM trash_digest_entries"
         " WHERE digest_id = ? ORDER BY received_at, id",
         (digest_id,),
     ).fetchall()

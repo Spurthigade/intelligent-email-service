@@ -459,3 +459,36 @@ async def test_waits_when_the_per_minute_quota_would_be_exceeded(
 
     assert time.sleeps == [50]
     assert len(gmail.requests) == 3
+
+
+async def test_sending_is_never_retried(mailbox, gmail, time, replying):
+    gmail.on("GET", "/threads/t1", reply_thread())
+    gmail.on("POST", "/messages/send", gmail_error(503, "backendError"))
+
+    with pytest.raises(MailboxError):
+        await mailbox.send_reply("t1", "6 works.", reply_all=False)
+
+    assert [r.method for r in gmail.requests].count("POST") == 1
+    assert time.sleeps == []
+
+
+async def test_labels_say_whether_an_email_is_trashed_or_unread(mailbox, gmail):
+    body = part("text/plain", "Hi")
+    gmail.on(
+        "GET",
+        "/threads/t1",
+        httpx.Response(
+            200,
+            json={
+                "messages": [
+                    message("m1", received=NOW, payload=body, labels=("TRASH",)),
+                    message("m2", received=NOW, payload=body, labels=("UNREAD",)),
+                ]
+            },
+        ),
+    )
+
+    first, second = (await mailbox.get_conversation("t1")).emails
+
+    assert (first.trashed, first.unread) == (True, False)
+    assert (second.trashed, second.unread) == (False, True)

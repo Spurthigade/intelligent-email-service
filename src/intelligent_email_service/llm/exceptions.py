@@ -22,6 +22,10 @@ class LLMTemporaryError(LLMResponseError):
         self.retry_after = retry_after
 
 
+class LLMModelNotFoundError(LLMResponseError):
+    """The provider has no model with the configured name."""
+
+
 class LLMStructuredOutputError(LLMError):
     """The generated content failed output validation."""
 

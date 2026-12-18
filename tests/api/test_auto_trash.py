@@ -2,8 +2,6 @@ import json
 from dataclasses import replace
 from datetime import datetime, timedelta
 
-from fastapi.testclient import TestClient
-
 from intelligent_email_service.app import create_app
 from intelligent_email_service.mailbox.base import MailboxError
 from intelligent_email_service.services.classification import (
@@ -11,7 +9,7 @@ from intelligent_email_service.services.classification import (
 )
 from intelligent_email_service.services.trash_digest import TRASH_DIGEST_PROMPT_KEY
 from tests.api.test_sync import classify_as, conversation_ids, wait_for_sync
-from tests.support import NOW
+from tests.support import NOW, LocalClient
 
 
 def auto_trash(client, topic: str, on: bool = True) -> None:
@@ -103,7 +101,6 @@ def test_reply_to_trashed_conversation_is_trashed_again_with_its_own_entry(
     client.post("/sync")
     first_job = wait_for_sync(client)
 
-    auto_trash(client, "promotions", on=False)
     clock.now = NOW + timedelta(hours=2)
     mailbox.add_email("c1", "shop@example.com", "Re: Sale", "Extended", NOW)
     client.post("/sync")
@@ -267,7 +264,7 @@ def test_trashed_conversation_is_recorded_before_gmail_and_retried_next_sync(
     deps, mailbox, llm, clock
 ):
     flaky = TrashFailsMailbox(mailbox)
-    with TestClient(create_app(replace(deps, mailbox=flaky))) as client:
+    with LocalClient(create_app(replace(deps, mailbox=flaky))) as client:
         auto_trash(client, "promotions")
         classify_as(llm, "promotions", "low")
         summarize_as(llm, "A sale.")
@@ -276,17 +273,103 @@ def test_trashed_conversation_is_recorded_before_gmail_and_retried_next_sync(
         client.post("/sync")
         failed = wait_for_sync(client)
 
-        assert (failed["status"], failed["trashed"]) == ("failed", 1)
+        assert (failed["status"], failed["trashed"]) == ("failed", 0)
         assert not mailbox.is_trashed("c1")
         assert conversation_ids(client, "promotions") == set()
         [digest] = client.get("/digests").json()
         assert digest["entry_count"] == 1
+        assert pending_entries(client) == ["Sale"]
 
         flaky.broken = False
         clock.now = NOW + timedelta(hours=1)
         client.post("/sync")
         job = wait_for_sync(client)
 
-        assert (job["status"], job["classified"], job["trashed"]) == ("succeeded", 0, 0)
+        assert (job["status"], job["classified"], job["trashed"]) == ("succeeded", 0, 1)
         assert mailbox.is_trashed("c1")
         assert len(client.get("/digests").json()) == 1
+        assert pending_entries(client) == []
+
+
+def pending_entries(client) -> list[str]:
+    return [
+        entry["subject"]
+        for digest in client.get("/digests").json()
+        for entry in client.get(f"/digests/{digest['id']}").json()["entries"]
+        if entry["trash_pending"]
+    ]
+
+
+def sync_after(client, clock, hours: int) -> dict:
+    clock.now = NOW + timedelta(hours=hours)
+    client.post("/sync")
+    return wait_for_sync(client)
+
+
+def trash_a_sale(client, mailbox, llm, clock) -> None:
+    auto_trash(client, "promotions")
+    classify_as(llm, "promotions", "low")
+    summarize_as(llm, "A sale.")
+    mailbox.add_email("c1", "shop@example.com", "Sale", "50% off", NOW - timedelta(1))
+    sync_after(client, clock, 0)
+
+
+def test_conversation_restored_in_gmail_is_shown_again_and_not_retrashed(
+    client, mailbox, llm, clock
+):
+    trash_a_sale(client, mailbox, llm, clock)
+    mailbox.restore("c1")
+    clock.now = NOW + timedelta(hours=1)
+    client.post("/conversations/c1/replies", json={"body": "I want this."})
+
+    job = sync_after(client, clock, 2)
+
+    assert job["trashed"] == 0
+    assert not mailbox.is_trashed("c1")
+    assert conversation_ids(client, "promotions") == {"c1"}
+
+
+def test_new_email_is_kept_once_auto_trash_is_off(client, mailbox, llm, clock):
+    trash_a_sale(client, mailbox, llm, clock)
+    auto_trash(client, "promotions", on=False)
+    mailbox.add_email("c1", "shop@example.com", "Re: Sale", "Extended", NOW)
+
+    job = sync_after(client, clock, 2)
+
+    assert job["trashed"] == 0
+    assert not mailbox.is_trashed("c1")
+    assert conversation_ids(client, "promotions") == {"c1"}
+    assert len(client.get("/digests").json()) == 1
+
+
+def test_trashing_is_still_retried_after_the_sync_gave_up(deps, mailbox, llm, clock):
+    flaky = TrashFailsMailbox(mailbox)
+    with LocalClient(create_app(replace(deps, mailbox=flaky))) as client:
+        trash_a_sale(client, mailbox, llm, clock)
+        sync_after(client, clock, 1)
+        assert sync_after(client, clock, 2)["status"] == "succeeded"
+        assert sync_after(client, clock, 3)["status"] == "succeeded"
+        assert pending_entries(client) == ["Sale"]
+
+        flaky.broken = False
+        job = sync_after(client, clock, 4)
+
+        assert (job["trashed"], job["error"]) == (1, None)
+        assert mailbox.is_trashed("c1")
+        assert pending_entries(client) == []
+
+
+def test_auto_trash_turned_off_before_trashing_finished_keeps_the_conversation(
+    deps, mailbox, llm, clock
+):
+    flaky = TrashFailsMailbox(mailbox)
+    with LocalClient(create_app(replace(deps, mailbox=flaky))) as client:
+        trash_a_sale(client, mailbox, llm, clock)
+        auto_trash(client, "promotions", on=False)
+        flaky.broken = False
+
+        sync_after(client, clock, 1)
+
+        assert not mailbox.is_trashed("c1")
+        assert conversation_ids(client, "promotions") == {"c1"}
+        assert client.get("/digests").json() == []

@@ -15,6 +15,8 @@ class Email(BaseModel):
     body: str
     snippet: str
     received_at: datetime
+    trashed: bool = False
+    unread: bool = False
 
 
 class Conversation(BaseModel):

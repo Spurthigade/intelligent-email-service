@@ -66,6 +66,7 @@ def main() -> None:
         clock=now,
         keychain=keychain,
         default_model=default_model,
+        model_problem=active_model.problem,
         auth=auth,
         frontend_url=settings.frontend_url,
     )

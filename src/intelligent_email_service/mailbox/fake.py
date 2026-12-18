@@ -65,6 +65,10 @@ class FakeMailbox:
     def is_trashed(self, conversation_id: str) -> bool:
         return all(stored.trashed for stored in self._stored(conversation_id))
 
+    def restore(self, conversation_id: str) -> None:
+        for stored in self._stored(conversation_id):
+            stored.trashed = False
+
     def is_read(self, conversation_id: str) -> bool:
         return all(stored.read for stored in self._stored(conversation_id))
 
@@ -77,7 +81,10 @@ class FakeMailbox:
         return sorted(ids)
 
     async def get_conversation(self, conversation_id: str) -> Conversation:
-        emails = [stored.email for stored in self._stored(conversation_id)]
+        emails = [
+            s.email.model_copy(update={"trashed": s.trashed, "unread": not s.read})
+            for s in self._stored(conversation_id)
+        ]
         return Conversation(
             id=conversation_id,
             emails=sorted(emails, key=lambda email: email.received_at),

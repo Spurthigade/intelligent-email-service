@@ -5,6 +5,7 @@ import httpx
 from intelligent_email_service.llm.exceptions import (
     LLMAuthenticationError,
     LLMConnectionError,
+    LLMModelNotFoundError,
     LLMResponseError,
     LLMTemporaryError,
     LLMTimeoutError,
@@ -42,6 +43,11 @@ async def post_json(
         if status in (401, 403):
             raise LLMAuthenticationError(
                 f"{provider} rejected the API key (HTTP {status})"
+            ) from None
+        if status == 404:
+            raise LLMModelNotFoundError(
+                f"{provider} has no model named '{payload.get('model')}'."
+                " Check Settings."
             ) from None
         if status == 429 or status >= 500:
             raise LLMTemporaryError(

@@ -72,8 +72,19 @@ export async function startSync(): Promise<{ job: SyncJob; alreadyRunning: boole
   }
 }
 
-export function subscribeToSyncJobs(onJob: (job: SyncJob) => void): () => void {
+/** Stops the running Sync Job; returns the latest one. */
+export function stopSync(): Promise<SyncJob | null> {
+  return request("POST", "/sync/stop", (data) => (data === null ? null : parseSyncJob(data)));
+}
+
+/** `onReconnect` runs when a dropped stream is back; updates sent meanwhile were missed. */
+export function subscribeToSyncJobs(onJob: (job: SyncJob) => void, onReconnect: () => void): () => void {
   const source = new EventSource("/api/sync/events");
+  let opened = false;
+  source.onopen = () => {
+    if (opened) onReconnect();
+    opened = true;
+  };
   source.onmessage = (event: MessageEvent<string>) => onJob(parseSyncJob(JSON.parse(event.data)));
   return () => source.close();
 }

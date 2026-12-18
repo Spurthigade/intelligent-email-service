@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from sqlite3 import Connection
@@ -15,6 +15,10 @@ from intelligent_email_service.services.conversations import ConversationMemory
 from intelligent_email_service.store.settings import get_model_settings
 
 
+async def _no_problem() -> str | None:
+    return None
+
+
 @dataclass
 class AppDeps:
     db: Connection
@@ -24,6 +28,7 @@ class AppDeps:
     keychain: Keychain
     default_model: ModelSettings
     auth: AuthSession
+    model_problem: Callable[[], Awaitable[str | None]] = _no_problem
     frontend_url: str = "http://localhost:5173"
     memory: ConversationMemory = field(default_factory=ConversationMemory)
 

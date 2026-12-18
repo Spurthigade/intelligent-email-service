@@ -68,6 +68,7 @@ function DigestView({ digest, onDelete }: { digest: DigestSummary; onDelete: () 
               <div>
                 <strong>{entry.sender}</strong> — {entry.subject}{" "}
                 <span className="muted small">{formatTime(entry.receivedAt)}</span>
+                {entry.trashPending && <span className="tag warn">not trashed yet, still in Gmail</span>}
               </div>
               <div className="muted">{entry.summary}</div>
             </li>

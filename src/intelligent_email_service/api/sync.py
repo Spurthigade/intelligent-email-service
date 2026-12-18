@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
-from intelligent_email_service.services.sync import SyncJobs
+from intelligent_email_service.services.sync import STOPPED, SyncJobs
 from intelligent_email_service.store.sync_jobs import SyncJob
 
 router = APIRouter()
@@ -29,6 +29,12 @@ async def start_sync(jobs: Jobs) -> SyncJob | JSONResponse:
     if not started:
         return JSONResponse(job.model_dump(mode="json"), status_code=409)
     return job
+
+
+@router.post("/sync/stop")
+async def stop_sync(jobs: Jobs) -> SyncJob | None:
+    await jobs.stop(STOPPED)
+    return jobs.current()
 
 
 @router.get("/sync/current")

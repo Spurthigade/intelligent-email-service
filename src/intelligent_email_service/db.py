@@ -1,7 +1,7 @@
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 CREATE TABLE topics (
@@ -178,5 +178,13 @@ def _migrate(connection: sqlite3.Connection) -> None:
                 "CREATE TABLE sync_attempts ("
                 " conversation_id TEXT PRIMARY KEY,"
                 " failures INTEGER NOT NULL)"
+            )
+        if version < 5:
+            connection.execute(
+                "ALTER TABLE trash_digest_entries ADD COLUMN conversation_id TEXT"
+            )
+            connection.execute(
+                "ALTER TABLE trash_digest_entries"
+                " ADD COLUMN trash_pending INTEGER NOT NULL DEFAULT 0"
             )
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")

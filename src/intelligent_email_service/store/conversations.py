@@ -23,6 +23,7 @@ class ConversationRow(BaseModel):
 
 
 class KnownConversation(BaseModel):
+    topic: str
     trashed: bool
     trash_pending: bool
     latest_received_at: datetime
@@ -30,7 +31,7 @@ class KnownConversation(BaseModel):
 
 def get_known(db: sqlite3.Connection, conversation_id: str) -> KnownConversation | None:
     row = db.execute(
-        "SELECT trashed, trash_pending, latest_received_at FROM conversations"
+        "SELECT topic, trashed, trash_pending, latest_received_at FROM conversations"
         " WHERE id = ?",
         (conversation_id,),
     ).fetchone()
@@ -82,29 +83,47 @@ def mark_read(db: sqlite3.Connection, conversation_id: str) -> None:
 
 
 def update_metadata(
-    db: sqlite3.Connection, conversation: Conversation, *, trash_pending: bool
+    db: sqlite3.Connection,
+    conversation: Conversation,
+    *,
+    new_unread: bool,
+    trash_pending: bool = False,
 ) -> None:
     """Update without committing."""
     latest = conversation.latest_email
     db.execute(
         "UPDATE conversations SET latest_received_at = ?, email_count = ?,"
-        " snippet = ?, trash_pending = trash_pending OR ? WHERE id = ?",
+        " snippet = ?, is_read = is_read AND NOT ?,"
+        " trash_pending = trash_pending OR ? WHERE id = ?",
         (
             latest.received_at.isoformat(),
             len(conversation.emails),
             latest.snippet,
+            new_unread,
             trash_pending,
             conversation.id,
         ),
     )
 
 
+def trash_pending_ids(db: sqlite3.Connection) -> list[str]:
+    rows = db.execute("SELECT id FROM conversations WHERE trash_pending = 1").fetchall()
+    return [row["id"] for row in rows]
+
+
 def clear_trash_pending(db: sqlite3.Connection, conversation_id: str) -> None:
-    with db:
-        db.execute(
-            "UPDATE conversations SET trash_pending = 0 WHERE id = ?",
-            (conversation_id,),
-        )
+    """Update without committing."""
+    db.execute(
+        "UPDATE conversations SET trash_pending = 0 WHERE id = ?", (conversation_id,)
+    )
+
+
+def show_again(db: sqlite3.Connection, conversation_id: str) -> None:
+    """Treat the Conversation as not trashed. Doesn't commit."""
+    db.execute(
+        "UPDATE conversations SET trashed = 0, trash_pending = 0 WHERE id = ?",
+        (conversation_id,),
+    )
 
 
 ConversationSort = Literal["priority", "newest", "oldest"]

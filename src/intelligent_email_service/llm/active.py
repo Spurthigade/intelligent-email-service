@@ -61,6 +61,23 @@ class ActiveModelClient:
                 messages, temperature=temperature, response_schema=response_schema
             )
 
+    async def problem(self) -> str | None:
+        """Why the active model can't be used right now, or None if it looks usable."""
+        active = self.active_model()
+        if active.provider != "ollama":
+            if await self.keychain.get(api_key_entry(active.provider)) is None:
+                return f"No API key saved for {active.provider}. Add one in Settings."
+            return None
+        try:
+            response = await self.http.ollama.post(
+                "/api/show", json={"model": active.model}, timeout=5
+            )
+        except httpx.HTTPError:
+            return "Ollama isn't running. Start it to sync."
+        if response.status_code == 404:
+            return f"{active.model} isn't downloaded. Run: ollama pull {active.model}"
+        return None
+
     async def _client(self, active: ModelSettings) -> LLMClient:
         max_tokens = self.settings.llm_cloud_max_output_tokens
         match active.provider:
