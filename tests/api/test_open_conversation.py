@@ -235,6 +235,10 @@ def test_a_failed_summary_is_not_remembered(client, mailbox, llm):
     assert client.get("/conversations/c1").json()["assistant"]["summary"] == "Back up."
 
 
+def latest_email_id(client) -> str:
+    return client.get("/conversations/c1").json()["emails"][-1]["id"]
+
+
 def test_saved_draft_comes_back_on_reopen_until_the_reply_is_sent(
     client, deps, mailbox, llm
 ):
@@ -247,11 +251,29 @@ def test_saved_draft_comes_back_on_reopen_until_the_reply_is_sent(
             {"role": "user", "content": "Shorter"},
             {"role": "assistant", "content": "Friday at 3."},
         ],
+        "latest_email_id": latest_email_id(client),
     }
 
     assert client.put("/conversations/c1/draft", json=saved).status_code == 204
 
-    assert client.get("/conversations/c1").json()["saved_draft"] == saved
+    reopened = client.get("/conversations/c1").json()
+    assert (reopened["saved_draft"], reopened["draft_outdated"]) == (saved, False)
     assert "MY-EDITED-DRAFT" not in "\n".join(deps.db.iterdump())
     client.post("/conversations/c1/replies", json={"body": "Friday at 3"})
     assert client.get("/conversations/c1").json()["saved_draft"] is None
+
+
+def test_saved_draft_is_outdated_once_a_new_email_arrives(client, mailbox, llm):
+    add_thread(mailbox)
+    assist_with(llm)
+    saved = {
+        "draft": "Fine.",
+        "history": [],
+        "latest_email_id": latest_email_id(client),
+    }
+    client.put("/conversations/c1/draft", json=saved)
+
+    mailbox.add_email("c1", "ann@example.com", "Re: Meeting", "Or 4pm?", NOW)
+    reopened = client.get("/conversations/c1").json()
+
+    assert (reopened["saved_draft"], reopened["draft_outdated"]) == (saved, True)

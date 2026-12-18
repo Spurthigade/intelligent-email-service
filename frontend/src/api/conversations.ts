@@ -75,7 +75,7 @@ export type Assistance = { summary: string; suggestedReply: string };
 export type ChatTurn = { role: "user" | "assistant"; content: string };
 
 /** The draft and revision chat as the user left them; kept by the backend in memory only. */
-export type SavedDraft = { draft: string; history: ChatTurn[] };
+export type SavedDraft = { draft: string; history: ChatTurn[]; latestEmailId: string };
 
 export type Recipients = { to: string[]; cc: string[] };
 
@@ -88,6 +88,8 @@ export type OpenedConversation = {
   assistant: Assistance | null;
   assistantError: string | null;
   savedDraft: SavedDraft | null;
+  /** A new email arrived after the draft was saved. */
+  draftOutdated: boolean;
 };
 
 const isStringList = (value: unknown): value is string[] =>
@@ -130,10 +132,16 @@ const isChatTurn = (value: unknown): value is ChatTurn =>
 
 function parseSavedDraft(data: unknown): SavedDraft | null {
   if (data === null) return null;
-  if (!isRecord(data) || typeof data.draft !== "string" || !Array.isArray(data.history) || !data.history.every(isChatTurn)) {
+  if (
+    !isRecord(data) ||
+    typeof data.draft !== "string" ||
+    !Array.isArray(data.history) ||
+    !data.history.every(isChatTurn) ||
+    typeof data.latest_email_id !== "string"
+  ) {
     return invalid("saved draft");
   }
-  return { draft: data.draft, history: data.history };
+  return { draft: data.draft, history: data.history, latestEmailId: data.latest_email_id };
 }
 
 function parseRecipients(data: unknown): Recipients {
@@ -147,7 +155,8 @@ function parseOpenedConversation(data: unknown): OpenedConversation {
     typeof data.id !== "string" ||
     typeof data.subject !== "string" ||
     !Array.isArray(data.emails) ||
-    !(data.assistant_error === null || typeof data.assistant_error === "string")
+    !(data.assistant_error === null || typeof data.assistant_error === "string") ||
+    typeof data.draft_outdated !== "boolean"
   ) {
     return invalid("Conversation");
   }
@@ -160,6 +169,7 @@ function parseOpenedConversation(data: unknown): OpenedConversation {
     assistant: parseAssistance(data.assistant),
     assistantError: data.assistant_error,
     savedDraft: parseSavedDraft(data.saved_draft),
+    draftOutdated: data.draft_outdated,
   };
 }
 
@@ -182,7 +192,11 @@ export function reviseDraft(
 }
 
 export function saveDraft(id: string, saved: SavedDraft): Promise<void> {
-  return request("PUT", `/conversations/${encodeURIComponent(id)}/draft`, () => undefined, saved);
+  return request("PUT", `/conversations/${encodeURIComponent(id)}/draft`, () => undefined, {
+    draft: saved.draft,
+    history: saved.history,
+    latest_email_id: saved.latestEmailId,
+  });
 }
 
 /** Sends the reply in the Conversation's Gmail thread. */

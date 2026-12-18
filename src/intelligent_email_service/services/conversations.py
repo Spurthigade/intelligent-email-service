@@ -50,6 +50,7 @@ class Revision(BaseModel):
 class SavedDraft(BaseModel):
     draft: str
     history: list[ChatMessage]
+    latest_email_id: str
 
 
 class ConversationMemory:
@@ -102,6 +103,7 @@ class OpenedConversation(BaseModel):
     assistant: Assistance | None
     assistant_error: str | None
     saved_draft: SavedDraft | None
+    draft_outdated: bool
 
 
 async def open_conversation(
@@ -138,6 +140,7 @@ async def open_conversation(
         except LLMError as exc:
             error = f"Couldn't get a summary and reply from the model: {exc}"
 
+    saved = memory.draft(conversation.id)
     return OpenedConversation(
         id=conversation.id,
         subject=conversation.first_email.subject,
@@ -146,7 +149,8 @@ async def open_conversation(
         emails=[EmailView.model_validate(e.model_dump()) for e in conversation.emails],
         assistant=assistant,
         assistant_error=error,
-        saved_draft=memory.draft(conversation.id),
+        saved_draft=saved,
+        draft_outdated=saved is not None and saved.latest_email_id != latest.id,
     )
 
 

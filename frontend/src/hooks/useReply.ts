@@ -12,14 +12,17 @@ const messageOf = (error: unknown) => (error instanceof ApiError ? error.message
  */
 export function useReply(
   conversationId: string,
+  latestEmailId: string,
   suggestedReply: string,
   savedDraft: SavedDraft | null,
+  draftOutdated: boolean,
   onAuthExpired: () => void,
 ) {
   const [draft, setDraft] = useState(savedDraft?.draft ?? suggestedReply);
   const [history, setHistory] = useState<ChatTurn[]>(savedDraft?.history ?? []);
   const [status, setStatus] = useState<ReplyStatus>("editing");
   const [error, setError] = useState<string | null>(null);
+  const [outdated, setOutdated] = useState(draftOutdated);
   const initial = useRef({ draft, history });
   const latest = useRef({ draft, history });
   latest.current = { draft, history };
@@ -28,9 +31,9 @@ export function useReply(
   useEffect(
     () => () => {
       const changed = latest.current.draft !== initial.current.draft || latest.current.history !== initial.current.history;
-      if (changed && !sent.current) saveDraft(conversationId, latest.current).catch(() => {});
+      if (changed && !sent.current) saveDraft(conversationId, { ...latest.current, latestEmailId }).catch(() => {});
     },
-    [conversationId],
+    [conversationId, latestEmailId],
   );
 
   async function revise(instruction: string): Promise<boolean> {
@@ -72,6 +75,12 @@ export function useReply(
     error,
     revise,
     send,
+    outdated,
+    takeSuggestion: () => {
+      setDraft(suggestedReply);
+      setHistory([]);
+      setOutdated(false);
+    },
     askToConfirm: () => setStatus("confirming"),
     cancel: () => setStatus("editing"),
   };

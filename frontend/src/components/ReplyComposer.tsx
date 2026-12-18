@@ -4,8 +4,10 @@ import { useReply } from "../hooks/useReply";
 
 type Props = {
   conversationId: string;
+  latestEmailId: string;
   suggestedReply: string;
   savedDraft: SavedDraft | null;
+  draftOutdated: boolean;
   recipients: Recipients;
   replyAllRecipients: Recipients;
   onAuthExpired: () => void;
@@ -16,13 +18,15 @@ const describe = ({ to, cc }: Recipients) =>
 
 export function ReplyComposer({
   conversationId,
+  latestEmailId,
   suggestedReply,
   savedDraft,
+  draftOutdated,
   recipients,
   replyAllRecipients,
   onAuthExpired,
 }: Props) {
-  const reply = useReply(conversationId, suggestedReply, savedDraft, onAuthExpired);
+  const reply = useReply(conversationId, latestEmailId, suggestedReply, savedDraft, draftOutdated, onAuthExpired);
   const [instruction, setInstruction] = useState("");
   const [replyAll, setReplyAll] = useState(false);
   const sent = reply.status === "sent";
@@ -36,6 +40,16 @@ export function ReplyComposer({
 
   return (
     <div className="composer">
+      {reply.outdated && !sent && (
+        <p role="status" className="row small">
+          A new email arrived after you saved this draft.
+          {suggestedReply && (
+            <button type="button" className="link small" onClick={reply.takeSuggestion}>
+              Use new suggested reply
+            </button>
+          )}
+        </p>
+      )}
       <label className="reply">
         <span className="label">Reply</span>
         <textarea rows={8} value={reply.draft} readOnly={busy} onChange={(e) => reply.setDraft(e.target.value)} />

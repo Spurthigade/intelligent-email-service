@@ -36,6 +36,7 @@ const opened = {
   assistant: { summary: "Ann proposes Friday at 3pm.", suggested_reply: "Friday at 3pm is great." },
   assistant_error: null,
   saved_draft: null,
+  draft_outdated: false,
 };
 
 const LIST = "GET /topics/receipts/conversations?sort=priority";
@@ -311,6 +312,7 @@ describe("Revising and sending a reply", () => {
         { role: "user", content: "Shorter" },
         { role: "assistant", content: "3pm works!" },
       ],
+      latest_email_id: "e2",
     };
     const saves = api.calls.filter((c) => c.method === "PUT" && c.path === "/conversations/c1/draft");
     expect(saves.at(-1)?.body).toEqual(saved);
@@ -319,6 +321,23 @@ describe("Revising and sending a reply", () => {
     const reopened = await openRow();
     expect(await within(reopened).findByDisplayValue("3pm works! See you.")).toBeInTheDocument();
     expect(within(reopened).getByText("Shorter")).toBeInTheDocument();
+    expect(within(reopened).queryByText(/new email arrived/)).not.toBeInTheDocument();
+  });
+
+  it("says a new email arrived after the draft was saved and can switch to the new suggestion", async () => {
+    const saved = { draft: "Old draft.", history: [{ role: "user", content: "Shorter" }], latest_email_id: "e1" };
+    renderApp({ "GET /conversations/c1": { ...opened, saved_draft: saved, draft_outdated: true } });
+    const drawer = await openRow();
+    await within(drawer).findByText("Ann proposes Friday at 3pm.");
+
+    expect(within(drawer).getByLabelText("Reply")).toHaveValue("Old draft.");
+    expect(within(drawer).getByRole("status")).toHaveTextContent("A new email arrived after you saved this draft.");
+
+    await userEvent.click(within(drawer).getByRole("button", { name: "Use new suggested reply" }));
+
+    expect(within(drawer).getByLabelText("Reply")).toHaveValue("Friday at 3pm is great.");
+    expect(within(drawer).queryByText("Shorter")).not.toBeInTheDocument();
+    expect(within(drawer).queryByText(/new email arrived/)).not.toBeInTheDocument();
   });
 
   it("saves the draft only when the drawer closes", async () => {
@@ -330,7 +349,9 @@ describe("Revising and sending a reply", () => {
     expect(saves()).toHaveLength(0);
 
     await userEvent.click(within(drawer).getByRole("button", { name: /Close/ }));
-    expect(saves().map((c) => c.body)).toEqual([{ draft: "Friday at 3pm is great. See you.", history: [] }]);
+    expect(saves().map((c) => c.body)).toEqual([
+      { draft: "Friday at 3pm is great. See you.", history: [], latest_email_id: "e2" },
+    ]);
   });
 
   it("saves nothing when an edit is undone before closing", async () => {
