@@ -14,6 +14,14 @@ class LLMResponseError(LLMError):
     """The LLM provider returned an invalid response."""
 
 
+class LLMTemporaryError(LLMResponseError):
+    """The provider is rate limiting or failing for now (HTTP 429 or 5xx)."""
+
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
 class LLMStructuredOutputError(LLMError):
     """The generated content failed output validation."""
 
