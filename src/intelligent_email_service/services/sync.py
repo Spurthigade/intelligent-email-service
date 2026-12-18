@@ -4,9 +4,18 @@ from datetime import datetime, timedelta
 from sqlite3 import Connection
 
 from intelligent_email_service.llm.base import LLMClient
-from intelligent_email_service.llm.exceptions import LLMStructuredOutputError
+from intelligent_email_service.llm.exceptions import (
+    LLMAuthenticationError,
+    LLMConnectionError,
+    LLMError,
+    LLMStructuredOutputError,
+)
 from intelligent_email_service.llm.structured import StructuredLLMClient
-from intelligent_email_service.mailbox.base import ConversationNotFoundError, Mailbox
+from intelligent_email_service.mailbox.base import (
+    ConversationNotFoundError,
+    Mailbox,
+    MailboxAuthError,
+)
 from intelligent_email_service.models.classification import (
     OTHER_TOPIC,
     Classification,
@@ -20,13 +29,39 @@ from intelligent_email_service.services.trash_digest import (
     TrashDigestWriter,
     fallback_entry,
 )
-from intelligent_email_service.store import conversations, digests, sync_jobs
+from intelligent_email_service.store import (
+    conversations,
+    digests,
+    sync_attempts,
+    sync_jobs,
+)
 from intelligent_email_service.store.sync_jobs import SyncJob
 from intelligent_email_service.store.topics import load_topics
 
 FIRST_SYNC_WINDOW = timedelta(days=3)
 MAX_CONCURRENT_CONVERSATIONS = 4
 FAILED_CLASSIFICATION = Classification(topic=OTHER_TOPIC, priority=Priority.LOW)
+# Errors that would hit every Conversation, so the Sync stops at once.
+STOPS_THE_SYNC = (MailboxAuthError, LLMAuthenticationError, LLMConnectionError)
+
+
+# On the last try, a model error is a Failed Classification instead of a retry.
+MAX_SYNC_ATTEMPTS = 3
+
+
+class ConversationErrors(Exception):
+    def __init__(self, errors: list[Exception]) -> None:
+        super().__init__(
+            f"{len(errors)} Conversation(s) couldn't be synced and will be retried"
+            f" on the next Sync. First error: {errors[0]}"
+        )
+
+
+def _given_up(errors: list[Exception]) -> str:
+    return (
+        f"Gave up on {len(errors)} Conversation(s) after {MAX_SYNC_ATTEMPTS} tries."
+        f" First error: {errors[0]}"
+    )
 
 
 class SyncJobs:
@@ -98,17 +133,47 @@ class SyncJobs:
         ids = await self._mailbox.list_conversation_ids(since=job.window_start)
         limit = asyncio.Semaphore(MAX_CONCURRENT_CONVERSATIONS)
 
+        errors: list[Exception] = []
+        given_up: list[Exception] = []
+
         async def sync_one(conversation_id: str) -> None:
             async with limit:
-                await self._sync_conversation(job, conversation_id, topics)
+                tries = sync_attempts.failures(self._db, conversation_id) + 1
+                try:
+                    await self._sync_conversation(
+                        job,
+                        conversation_id,
+                        topics,
+                        last_try=tries >= MAX_SYNC_ATTEMPTS,
+                    )
+                    sync_attempts.clear(self._db, conversation_id)
+                except STOPS_THE_SYNC:
+                    raise
+                except Exception as error:
+                    if sync_attempts.record_failure(self._db, conversation_id) < (
+                        MAX_SYNC_ATTEMPTS
+                    ):
+                        errors.append(error)
+                    else:
+                        sync_attempts.clear(self._db, conversation_id)
+                        given_up.append(error)
                 self._publish(job)
 
         async with asyncio.TaskGroup() as group:
             for conversation_id in ids:
                 group.create_task(sync_one(conversation_id))
+        if errors:
+            raise ConversationErrors(errors)
+        if given_up:
+            job.error = _given_up(given_up)
 
     async def _sync_conversation(
-        self, job: SyncJob, conversation_id: str, topics: list[Topic]
+        self,
+        job: SyncJob,
+        conversation_id: str,
+        topics: list[Topic],
+        *,
+        last_try: bool = False,
     ) -> None:
         assert job.window_start is not None
         try:
@@ -127,7 +192,9 @@ class SyncJobs:
                     for email in conversation.emails
                     if email.received_at > known.latest_received_at
                 ]
-                entries = [await self._entry_for(email) for email in new_emails]
+                entries = [
+                    await self._entry_for(email, last_try) for email in new_emails
+                ]
             with self._db:
                 conversations.update_metadata(
                     self._db, conversation, trash_pending=bool(entries)
@@ -142,7 +209,9 @@ class SyncJobs:
                 conversation.first_email, topics, reference_time=now
             )
             failed = False
-        except LLMStructuredOutputError:
+        except STOPS_THE_SYNC:
+            raise
+        except LLMError if last_try else LLMStructuredOutputError:
             result, failed = FAILED_CLASSIFICATION, True
         auto_trash = {topic.name: topic.auto_trash for topic in topics}
         trashed = (
@@ -151,7 +220,7 @@ class SyncJobs:
             and result.priority != Priority.HIGH
         )
         entries = (
-            [await self._entry_for(email) for email in conversation.emails]
+            [await self._entry_for(email, last_try) for email in conversation.emails]
             if trashed
             else []
         )
@@ -184,10 +253,12 @@ class SyncJobs:
         await self._mailbox.trash_conversation(conversation_id)
         conversations.clear_trash_pending(self._db, conversation_id)
 
-    async def _entry_for(self, email: Email) -> DigestEntry:
+    async def _entry_for(self, email: Email, last_try: bool) -> DigestEntry:
         try:
             return await self._digest_writer.entry_for(email)
-        except LLMStructuredOutputError:
+        except STOPS_THE_SYNC:
+            raise
+        except LLMError if last_try else LLMStructuredOutputError:
             return fallback_entry(email)
 
 
