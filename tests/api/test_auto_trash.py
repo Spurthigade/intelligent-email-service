@@ -320,7 +320,10 @@ def test_conversation_restored_in_gmail_is_shown_again_and_not_retrashed(
     trash_a_sale(client, mailbox, llm, clock)
     mailbox.restore("c1")
     clock.now = NOW + timedelta(hours=1)
-    client.post("/conversations/c1/replies", json={"body": "I want this."})
+    client.post(
+        "/conversations/c1/replies",
+        json={"body": "I want this.", "to": "ann@example.com"},
+    )
 
     job = sync_after(client, clock, 2)
 

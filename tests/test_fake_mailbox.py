@@ -3,6 +3,7 @@ from datetime import timedelta
 import pytest
 
 from intelligent_email_service.mailbox.base import ConversationNotFoundError
+from intelligent_email_service.models.email import Recipients
 from tests.support import NOW
 
 SINCE = NOW - timedelta(days=3)
@@ -75,7 +76,7 @@ async def test_reply_goes_to_latest_sender_in_the_same_conversation(mailbox):
         cc=["c@example.com"],
     )
 
-    await mailbox.send_reply("c1", "Sure", reply_all=False)
+    await mailbox.send_reply("c1", "Sure", Recipients(to=["a@example.com"], cc=[]))
 
     [sent] = mailbox.sent
     assert sent.conversation_id == "c1"
@@ -86,21 +87,3 @@ async def test_reply_goes_to_latest_sender_in_the_same_conversation(mailbox):
     latest = (await mailbox.get_conversation("c1")).emails[-1]
     assert latest.sender == "me@example.com"
     assert latest.body == "Sure"
-
-
-async def test_reply_all_includes_every_participant_except_me(mailbox):
-    mailbox.add_email(
-        "c1",
-        "a@example.com",
-        "Plans",
-        "Lunch?",
-        NOW,
-        to=["me@example.com", "b@example.com"],
-        cc=["c@example.com"],
-    )
-
-    await mailbox.send_reply("c1", "Sure", reply_all=True)
-
-    [sent] = mailbox.sent
-    assert sent.to == ["a@example.com", "b@example.com"]
-    assert sent.cc == ["c@example.com"]

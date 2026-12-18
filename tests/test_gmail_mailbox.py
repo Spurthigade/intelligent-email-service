@@ -15,8 +15,10 @@ from intelligent_email_service.mailbox.base import (
     MailboxError,
 )
 from intelligent_email_service.mailbox.gmail import GMAIL_BASE_URL, GmailMailbox
+from intelligent_email_service.models.email import Recipients
 from tests.support import NOW
 
+ALICE = Recipients(to=["Alice <alice@home.example>"], cc=[])
 SINCE = NOW - timedelta(days=3)
 
 
@@ -289,10 +291,10 @@ def replying(gmail):
     gmail.on("POST", "/messages/send", httpx.Response(200, json={"id": "m3"}))
 
 
-async def test_replies_to_the_sender_in_the_same_thread(mailbox, gmail, replying):
+async def test_replies_in_the_same_thread(mailbox, gmail, replying):
     gmail.on("GET", "/threads/t1", reply_thread(reply_to="Alice <alice@home.example>"))
 
-    await mailbox.send_reply("t1", "6 works.", reply_all=False)
+    await mailbox.send_reply("t1", "6 works.", ALICE)
 
     assert gmail.requests[0].url.params["format"] == "metadata"
     payload, sent = sent_message(gmail.requests[-1])
@@ -305,25 +307,15 @@ async def test_replies_to_the_sender_in_the_same_thread(mailbox, gmail, replying
     assert sent.get_content().strip() == "6 works."
 
 
-async def test_reply_all_includes_every_participant_except_me(mailbox, gmail, replying):
+async def test_replies_go_to_the_given_recipients(mailbox, gmail, replying):
     gmail.on("GET", "/threads/t1", reply_thread())
+    recipients = Recipients(to=["José <jose@example.com>"], cc=["carol@example.com"])
 
-    await mailbox.send_reply("t1", "6 works.", reply_all=True)
+    await mailbox.send_reply("t1", "6 works.", recipients)
 
     _, sent = sent_message(gmail.requests[-1])
-    assert sent["To"] == "Alice <alice@example.com>, Bob <bob@example.com>"
+    assert sent["To"] == "José <jose@example.com>"
     assert sent["Cc"] == "carol@example.com"
-
-
-async def test_replying_after_my_own_email_goes_to_its_recipients(
-    mailbox, gmail, replying
-):
-    gmail.on("GET", "/threads/t1", reply_thread(latest_from="Me <me@example.com>"))
-
-    await mailbox.send_reply("t1", "Following up.", reply_all=False)
-
-    _, sent = sent_message(gmail.requests[-1])
-    assert sent["To"] == "Bob <bob@example.com>"
 
 
 async def test_the_drawer_sees_what_a_reply_will_use(mailbox, gmail, replying):
@@ -466,7 +458,7 @@ async def test_sending_is_never_retried(mailbox, gmail, time, replying):
     gmail.on("POST", "/messages/send", gmail_error(503, "backendError"))
 
     with pytest.raises(MailboxError):
-        await mailbox.send_reply("t1", "6 works.", reply_all=False)
+        await mailbox.send_reply("t1", "6 works.", ALICE)
 
     assert [r.method for r in gmail.requests].count("POST") == 1
     assert time.sleeps == []

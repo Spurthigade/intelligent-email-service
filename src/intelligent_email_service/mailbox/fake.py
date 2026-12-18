@@ -6,7 +6,7 @@ from intelligent_email_service.mailbox.base import ConversationNotFoundError
 from intelligent_email_service.models.email import (
     Conversation,
     Email,
-    reply_recipients,
+    Recipients,
 )
 
 
@@ -99,10 +99,9 @@ class FakeMailbox:
             stored.read = True
 
     async def send_reply(
-        self, conversation_id: str, body: str, *, reply_all: bool
+        self, conversation_id: str, body: str, recipients: Recipients
     ) -> None:
         latest = (await self.get_conversation(conversation_id)).latest_email
-        recipients = reply_recipients(latest, self.address, reply_all=reply_all)
         to, cc = recipients.to, recipients.cc
         subject = latest.subject
         if not subject.lower().startswith("re:"):

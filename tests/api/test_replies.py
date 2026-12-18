@@ -1,6 +1,8 @@
 from dataclasses import replace
 from datetime import timedelta
 
+import pytest
+
 from intelligent_email_service.app import create_app
 from intelligent_email_service.mailbox.base import MailboxError
 from intelligent_email_service.mailbox.fake import SentReply
@@ -17,7 +19,7 @@ from tests.support import NOW, LocalClient
 def send(client, conversation_id: str = "c1", body: str = "See you then.", **extra):
     return client.post(
         f"/conversations/{conversation_id}/replies",
-        json={"body": body, "reply_all": False, **extra},
+        json={"body": body, "to": "ann@example.com", **extra},
     )
 
 
@@ -32,22 +34,51 @@ def test_reply_goes_to_the_sender_in_the_same_conversation(client, mailbox):
     ]
 
 
-def test_reply_all_also_goes_to_the_other_participants(client, mailbox, clock):
-    mailbox.add_email(
-        "c2",
-        "ann@example.com",
-        "Plans",
-        "Lunch?",
-        clock(),
-        to=["me@example.com", "bob@example.com"],
-        cc=["cat@example.com"],
+def test_reply_goes_to_exactly_the_addresses_given(client, mailbox):
+    add_thread(mailbox)
+
+    send(
+        client, to='"Doe, Bob" <bob@example.com>, dan@example.com,', cc="José <j@x.com>"
     )
 
-    send(client, "c2", reply_all=True)
+    [sent] = mailbox.sent
+    assert sent.to == ['"Doe, Bob" <bob@example.com>', "dan@example.com"]
+    assert sent.cc == ["José <j@x.com>"]
+
+
+def test_an_email_arriving_before_sending_does_not_change_the_recipients(
+    client, mailbox, clock
+):
+    add_thread(mailbox)
+    mailbox.add_email("c1", "bob@example.com", "Re: Meeting", "Me too", clock())
+
+    send(client)
 
     [sent] = mailbox.sent
-    assert sent.to == ["ann@example.com", "bob@example.com"]
-    assert sent.cc == ["cat@example.com"]
+    assert sent.to == ["ann@example.com"]
+
+
+@pytest.mark.parametrize(
+    "recipients",
+    [
+        {"to": ""},
+        {"to": " , "},
+        {"to": "ann"},
+        {"to": "ann@example.com bob@example.com"},
+        {"to": "ann@example.com; bob@example.com"},
+        {"to": "ann@example.com, bob"},
+        {"to": "ann@example.com\nBcc: eve@example.com"},
+        {"cc": "bob"},
+    ],
+)
+def test_invalid_recipients_are_rejected_with_a_message(client, mailbox, recipients):
+    add_thread(mailbox)
+
+    response = send(client, **recipients)
+
+    assert response.status_code == 422
+    assert isinstance(response.json()["detail"], str)
+    assert mailbox.sent == []
 
 
 def test_a_blank_reply_is_rejected(client, mailbox):
@@ -129,21 +160,9 @@ def test_after_my_own_email_the_drawer_shows_its_recipients(client, mailbox, llm
     }
 
 
-def test_after_my_own_email_the_reply_goes_to_its_recipients(client, mailbox):
-    add_thread_ending_with_my_email(mailbox)
+def test_names_are_readable_in_the_suggested_recipients(client, mailbox):
+    mailbox.add_email("c4", "José Díaz <jose@example.com>", "Hola", "Hi", NOW)
 
-    send(client, "c3")
+    opened = client.get("/conversations/c4").json()
 
-    [sent] = mailbox.sent
-    assert sent.to == ["ann@example.com", "bob@example.com"]
-    assert sent.cc == []
-
-
-def test_reply_all_after_my_own_email_includes_its_cc(client, mailbox):
-    add_thread_ending_with_my_email(mailbox)
-
-    send(client, "c3", reply_all=True)
-
-    [sent] = mailbox.sent
-    assert sent.to == ["ann@example.com", "bob@example.com"]
-    assert sent.cc == ["cat@example.com"]
+    assert opened["recipients"]["to"] == ["José Díaz <jose@example.com>"]
