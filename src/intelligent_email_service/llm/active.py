@@ -65,7 +65,9 @@ class ActiveModelClient:
         max_tokens = self.settings.llm_cloud_max_output_tokens
         match active.provider:
             case "ollama":
-                return OllamaClient(self.settings, self.http.ollama, active.model)
+                return OllamaClient(
+                    self.settings, self.http.ollama, active.model, think=False
+                )
             case "anthropic":
                 return AnthropicClient(
                     await self._api_key("anthropic"),

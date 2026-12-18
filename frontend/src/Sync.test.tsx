@@ -81,6 +81,27 @@ describe("Sync", () => {
     await waitFor(() => expect(calls.filter((c) => c.path === "/topics")).toHaveLength(2));
   });
 
+  it("updates Topic counts in the sidebar while a Sync runs, at most once a second", async () => {
+    const routes: Record<string, unknown> = {
+      "GET /topics": topics,
+      "GET /sync/current": null,
+      "POST /sync": { status: 202, body: job() },
+    };
+    const { calls, sse } = mockApi(routes);
+    const topicLoads = () => calls.filter((c) => c.path === "/topics").length;
+    const sidebar = () => screen.getByRole("navigation");
+    render(<App />);
+    await waitFor(() => expect(sse.isOpen("/sync/events")).toBe(true));
+    await userEvent.click(syncButton());
+
+    routes["GET /topics"] = [{ ...topics[0], conversation_count: 1 }];
+    act(() => sse.emit("/sync/events", job({ status: "running", fetched: 1, classified: 1 })));
+
+    await waitFor(() => expect(within(sidebar()).getByRole("button", { name: /other/ })).toHaveTextContent("1"));
+    act(() => sse.emit("/sync/events", job({ status: "running", fetched: 2, classified: 2 })));
+    expect(topicLoads()).toBe(2);
+  });
+
   it("says a Sync is already running when one is in progress", async () => {
     mockApi({
       "GET /topics": topics,

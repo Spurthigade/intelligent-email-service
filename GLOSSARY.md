@@ -31,7 +31,7 @@ How urgently a Conversation needs attention: `high`, `medium` or `low`.
 The Topic and Priority the agent assigns to a Conversation, judged on its First Email only. A Classification is assigned once and never recomputed: later replies don't change it, and a Topic added later applies only to Conversations first synced after it was added.
 
 **Failed Classification**
-A Classification the agent could not produce. The Conversation is placed in the Other Topic and marked as failed; it is not retried.
+A Classification the agent could not produce. This includes a Conversation whose classification errored on 3 Syncs in a row. The Conversation is placed in the Other Topic and marked as failed; it is not retried.
 
 ## Sync
 
@@ -39,7 +39,7 @@ A Classification the agent could not produce. The Conversation is placed in the 
 Pulling new Emails from the whole Mailbox (including Spam) and classifying any new Conversations.
 
 **Sync Job**
-One run of a Sync, with a status (`queued`, `running`, `succeeded`, `failed`) and counts of Emails fetched, classified, failed and trashed. Only one Sync Job runs at a time. A Sync Job that is still running when the app stops is marked `failed`.
+One run of a Sync, with a status (`queued`, `running`, `succeeded`, `failed`) and counts of Emails fetched, classified, failed and trashed. Only one Sync Job runs at a time. A Sync Job that is still running when the app stops is marked `failed`. If some Conversations couldn't be synced, the others still are and the Sync Job fails, so the next Sync retries them. After 3 Syncs that failed on the same Conversation, the Sync gives up on it.
 
 **Sync Window**
 The range of Emails a Sync pulls, by received time: the last 3 days on the first Sync, and everything since the previous Sync after that.

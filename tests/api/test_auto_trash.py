@@ -1,6 +1,11 @@
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta
 
+from fastapi.testclient import TestClient
+
+from intelligent_email_service.app import create_app
+from intelligent_email_service.mailbox.base import MailboxError
 from intelligent_email_service.services.classification import (
     CLASSIFICATION_PROMPT_KEY,
 )
@@ -209,6 +214,22 @@ def test_digest_summaries_come_from_the_body_but_bodies_are_not_stored(
     assert "SECRET-BODY-MARKER" not in "\n".join(deps.db.iterdump())
 
 
+def test_digest_request_has_three_worked_examples_before_the_email(
+    client, mailbox, llm
+):
+    auto_trash(client, "receipts")
+    classify_as(llm, "receipts", "low")
+    summarize_as(llm, "Paid $12.")
+    mailbox.add_email("c1", "shop@example.com", "Receipt", "Paid $12", NOW)
+
+    client.post("/sync")
+    wait_for_sync(client)
+
+    call = next(m for m in llm.calls if TRASH_DIGEST_PROMPT_KEY in m[0].content)
+    assert [m.role for m in call] == ["system", *["user", "assistant"] * 3, "user"]
+    assert "Paid $12" in call[-1].content
+
+
 def test_deleting_a_digest_removes_only_the_apps_record(client, mailbox, llm):
     auto_trash(client, "promotions")
     classify_as(llm, "promotions", "low")
@@ -226,3 +247,46 @@ def test_deleting_a_digest_removes_only_the_apps_record(client, mailbox, llm):
     assert client.delete(f"/digests/{digest['id']}").status_code == 404
     assert mailbox.is_trashed("c1")
     assert mailbox.sent == []
+
+
+class TrashFailsMailbox:
+    def __init__(self, mailbox) -> None:
+        self.mailbox = mailbox
+        self.broken = True
+
+    def __getattr__(self, name):
+        return getattr(self.mailbox, name)
+
+    async def trash_conversation(self, conversation_id):
+        if self.broken:
+            raise MailboxError("Gmail is unreachable")
+        await self.mailbox.trash_conversation(conversation_id)
+
+
+def test_trashed_conversation_is_recorded_before_gmail_and_retried_next_sync(
+    deps, mailbox, llm, clock
+):
+    flaky = TrashFailsMailbox(mailbox)
+    with TestClient(create_app(replace(deps, mailbox=flaky))) as client:
+        auto_trash(client, "promotions")
+        classify_as(llm, "promotions", "low")
+        summarize_as(llm, "A sale.")
+        mailbox.add_email("c1", "shop@example.com", "Sale", "50%", NOW - timedelta(1))
+
+        client.post("/sync")
+        failed = wait_for_sync(client)
+
+        assert (failed["status"], failed["trashed"]) == ("failed", 1)
+        assert not mailbox.is_trashed("c1")
+        assert conversation_ids(client, "promotions") == set()
+        [digest] = client.get("/digests").json()
+        assert digest["entry_count"] == 1
+
+        flaky.broken = False
+        clock.now = NOW + timedelta(hours=1)
+        client.post("/sync")
+        job = wait_for_sync(client)
+
+        assert (job["status"], job["classified"], job["trashed"]) == ("succeeded", 0, 0)
+        assert mailbox.is_trashed("c1")
+        assert len(client.get("/digests").json()) == 1
