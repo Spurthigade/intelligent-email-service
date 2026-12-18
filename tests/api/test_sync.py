@@ -20,7 +20,7 @@ from intelligent_email_service.mailbox.base import (
 from intelligent_email_service.services.classification import (
     CLASSIFICATION_PROMPT_KEY,
 )
-from intelligent_email_service.services.sync import INTERRUPTED, STOPPED
+from intelligent_email_service.services.sync import INTERRUPTED, STOPPED, SYNC_OVERLAP
 from intelligent_email_service.store import sync_jobs
 from tests.support import NOW, LocalClient
 
@@ -102,7 +102,7 @@ def test_later_sync_covers_everything_since_the_last_succeeded_sync_without_cap(
     client.post("/sync")
     job = wait_for_sync(client)
 
-    assert datetime.fromisoformat(job["window_start"]) == NOW
+    assert datetime.fromisoformat(job["window_start"]) == NOW - SYNC_OVERLAP
     assert (job["fetched"], job["classified"]) == (1, 1)
     assert conversation_ids(client, "other") == {"c1", "c2"}
 
@@ -454,8 +454,8 @@ def test_sync_gives_up_on_a_conversation_gmail_fails_three_times(
         assert third["error"] == (
             "Gave up on 1 Conversation(s) after 3 tries. First error: Gmail 500"
         )
-        assert datetime.fromisoformat(fourth["window_start"]) == clock.now - timedelta(
-            hours=1
+        assert datetime.fromisoformat(fourth["window_start"]) == (
+            clock.now - timedelta(hours=1) - SYNC_OVERLAP
         )
         assert conversation_ids(client, "other") == {"c1"}
 
@@ -557,3 +557,17 @@ def test_stopping_when_nothing_runs_changes_nothing(client):
     job = wait_for_sync(client)
 
     assert client.post("/sync/stop").json() == job
+
+
+def test_email_gmail_listed_late_is_picked_up_by_the_next_sync(
+    client, mailbox, llm, clock
+):
+    classify_as(llm, "other")
+    mailbox.add_email("c1", "a@example.com", "Hi", "Hi", NOW - timedelta(minutes=2))
+    assert sync_at(client, clock, 0)["fetched"] == 1
+
+    mailbox.add_email("late", "b@example.com", "Yo", "Yo", NOW - timedelta(minutes=1))
+    job = sync_at(client, clock, 1)
+
+    assert (job["fetched"], job["classified"]) == (1, 1)
+    assert conversation_ids(client, "other") == {"c1", "late"}
