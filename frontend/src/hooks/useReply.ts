@@ -6,11 +6,9 @@ export type ReplyStatus = "editing" | "revising" | "confirming" | "sending" | "s
 
 const messageOf = (error: unknown) => (error instanceof ApiError ? error.message : "Couldn't reach the backend.");
 
-const SAVE_DELAY_MS = 500;
-
 /**
- * The draft, the revision chat and sending. Changes are saved to the backend shortly after
- * they're made and when the drawer closes, so reopening the Conversation brings them back.
+ * The draft, the revision chat and sending. When the drawer closes, a changed draft is saved
+ * to the backend, so reopening the Conversation brings it back.
  */
 export function useReply(
   conversationId: string,
@@ -23,26 +21,17 @@ export function useReply(
   const [status, setStatus] = useState<ReplyStatus>("editing");
   const [error, setError] = useState<string | null>(null);
   const initial = useRef({ draft, history });
-  const unsaved = useRef<{ id: string; saved: SavedDraft } | null>(null);
+  const latest = useRef({ draft, history });
+  latest.current = { draft, history };
   const sent = useRef(false);
 
-  const flush = useRef(() => {
-    const pending = unsaved.current;
-    unsaved.current = null;
-    if (pending && !sent.current) saveDraft(pending.id, pending.saved).catch(() => {});
-  });
-
-  const touched = useRef(false);
-
-  useEffect(() => {
-    if (!touched.current && draft === initial.current.draft && history === initial.current.history) return;
-    touched.current = true;
-    unsaved.current = { id: conversationId, saved: { draft, history } };
-    const timer = setTimeout(flush.current, SAVE_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [conversationId, draft, history]);
-
-  useEffect(() => () => flush.current(), []);
+  useEffect(
+    () => () => {
+      const changed = latest.current.draft !== initial.current.draft || latest.current.history !== initial.current.history;
+      if (changed && !sent.current) saveDraft(conversationId, latest.current).catch(() => {});
+    },
+    [conversationId],
+  );
 
   async function revise(instruction: string): Promise<boolean> {
     setStatus("revising");

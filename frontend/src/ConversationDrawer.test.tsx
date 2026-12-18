@@ -321,14 +321,25 @@ describe("Revising and sending a reply", () => {
     expect(within(reopened).getByText("Shorter")).toBeInTheDocument();
   });
 
-  it("saves the draft as it ends up when an edit is undone before closing", async () => {
+  it("saves the draft only when the drawer closes", async () => {
     const { api, drawer } = await openLoaded({ "PUT /conversations/c1/draft": { status: 204, body: null } });
+    const saves = () => api.calls.filter((c) => c.method === "PUT");
+
+    await userEvent.type(within(drawer).getByLabelText("Reply"), " See you.");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(saves()).toHaveLength(0);
+
+    await userEvent.click(within(drawer).getByRole("button", { name: /Close/ }));
+    expect(saves().map((c) => c.body)).toEqual([{ draft: "Friday at 3pm is great. See you.", history: [] }]);
+  });
+
+  it("saves nothing when an edit is undone before closing", async () => {
+    const { api, drawer } = await openLoaded({});
 
     await userEvent.type(within(drawer).getByLabelText("Reply"), " x{Backspace}{Backspace}");
     await userEvent.click(within(drawer).getByRole("button", { name: /Close/ }));
 
-    const saves = api.calls.filter((c) => c.method === "PUT");
-    expect(saves.at(-1)?.body).toEqual({ draft: "Friday at 3pm is great.", history: [] });
+    expect(api.calls.some((c) => c.method === "PUT")).toBe(false);
   });
 
   it("saves nothing when the drawer closes untouched", async () => {
