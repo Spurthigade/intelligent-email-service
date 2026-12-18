@@ -22,6 +22,7 @@ def create_app(deps: AppDeps) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        sync_jobs.fail_interrupted()
         yield
         await sync_jobs.stop()
 
