@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Protocol
 
-from intelligent_email_service.models.email import Conversation
+from intelligent_email_service.models.email import Conversation, Recipients
 
 
 class MailboxError(Exception):
@@ -33,12 +33,9 @@ class Mailbox(Protocol):
         ...
 
     async def send_reply(
-        self, conversation_id: str, body: str, *, reply_all: bool
+        self, conversation_id: str, body: str, recipients: Recipients
     ) -> None:
-        """Reply to the latest Email in the same Conversation.
-
-        Recipients follow `reply_recipients`.
-        """
+        """Reply to the latest Email in the same Conversation."""
         ...
 
     async def mark_read(self, conversation_id: str) -> None: ...

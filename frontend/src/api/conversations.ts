@@ -201,10 +201,11 @@ export function saveDraft(id: string, saved: SavedDraft): Promise<void> {
   });
 }
 
-/** Sends the reply in the Conversation's Gmail thread. */
-export function sendReply(id: string, body: string, replyAll: boolean): Promise<void> {
+/** Sends the reply in the Conversation's Gmail thread; `to` and `cc` are comma-separated addresses. */
+export function sendReply(id: string, body: string, to: string, cc: string): Promise<void> {
   return request("POST", `/conversations/${encodeURIComponent(id)}/replies`, () => undefined, {
     body,
-    reply_all: replyAll,
+    to,
+    cc,
   });
 }

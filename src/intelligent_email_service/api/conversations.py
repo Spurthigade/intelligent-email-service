@@ -11,6 +11,7 @@ from intelligent_email_service.mailbox.base import (
     MailboxAuthError,
     MailboxError,
 )
+from intelligent_email_service.models.email import Recipients, parse_addresses
 from intelligent_email_service.models.llm import ChatMessage
 from intelligent_email_service.services.conversations import (
     Assistance,
@@ -39,7 +40,8 @@ class RevisionRequest(BaseModel):
 
 class ReplyRequest(BaseModel):
     body: str = Field(min_length=1)
-    reply_all: bool = False
+    to: str
+    cc: str = ""
 
 
 @contextmanager
@@ -109,8 +111,14 @@ async def post_draft(
 
 @router.post("/conversations/{conversation_id}/replies", status_code=204)
 async def send_reply(conversation_id: str, reply: ReplyRequest, deps: Deps) -> None:
-    with mailbox_errors("send the reply"):
-        await deps.mailbox.send_reply(
-            conversation_id, reply.body, reply_all=reply.reply_all
+    try:
+        recipients = Recipients(
+            to=parse_addresses(reply.to), cc=parse_addresses(reply.cc)
         )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if not recipients.to:
+        raise HTTPException(422, "Add at least one recipient in To.")
+    with mailbox_errors("send the reply"):
+        await deps.mailbox.send_reply(conversation_id, reply.body, recipients)
     deps.memory.forget_draft(conversation_id)

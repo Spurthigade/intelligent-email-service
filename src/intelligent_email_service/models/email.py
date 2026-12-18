@@ -1,7 +1,11 @@
+import re
 from datetime import datetime
-from email.utils import formataddr, getaddresses
+from email.utils import getaddresses, quote
 
 from pydantic import BaseModel, Field
+
+_ADDRESS = re.compile(r"[^@\s<>,;:\"]+@[^@\s<>,;:\"]+")
+_NEEDS_QUOTES = re.compile(r'[][\\()<>@,:;".]')
 
 
 class Email(BaseModel):
@@ -37,8 +41,27 @@ class Recipients(BaseModel):
     cc: list[str]
 
 
+def _format(name: str, address: str) -> str:
+    """Like `formataddr`, but keeps non-ASCII names readable."""
+    if not name:
+        return address
+    shown = f'"{quote(name)}"' if _NEEDS_QUOTES.search(name) else name
+    return f"{shown} <{address}>"
+
+
+def parse_addresses(text: str) -> list[str]:
+    """Comma-separated addresses as typed; raises ValueError if any is invalid."""
+    text = text.strip().strip(",")
+    if not text:
+        return []
+    parsed = getaddresses([text])
+    if not text.isprintable() or not all(_ADDRESS.fullmatch(a) for _, a in parsed):
+        raise ValueError(f"Not a valid list of email addresses: {text}")
+    return [_format(name, address) for name, address in parsed]
+
+
 def reply_recipients(latest: Email, own_address: str, *, reply_all: bool) -> Recipients:
-    """Who a reply to `latest` goes to; never the Mailbox owner, never twice.
+    """Suggested recipients of a reply to `latest`; never the owner, never twice.
 
     After the owner's own Email the reply goes to that Email's recipients.
     """
@@ -49,7 +72,7 @@ def reply_recipients(latest: Email, own_address: str, *, reply_all: bool) -> Rec
         for name, address in getaddresses(list(values)):
             if address and address.lower() not in seen:
                 seen.add(address.lower())
-                picked.append(formataddr((name, address)))
+                picked.append(_format(name, address))
         return picked
 
     if own_address.lower() in {a.lower() for _, a in getaddresses([latest.sender])}:

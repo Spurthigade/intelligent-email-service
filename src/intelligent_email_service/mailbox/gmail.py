@@ -28,11 +28,10 @@ from intelligent_email_service.models.email import (
     Conversation,
     Email,
     Recipients,
-    reply_recipients,
 )
 
 GMAIL_BASE_URL = "https://gmail.googleapis.com/gmail/v1/users/me"
-REPLY_HEADERS = ["From", "To", "Cc", "Reply-To", "Subject", "Message-ID", "References"]
+REPLY_HEADERS = ["Subject", "Message-ID", "References"]
 REAUTH_MESSAGE = "Google rejected the saved login; sign in again"
 AUTH_REASONS = {"authError", "insufficientPermissions"}
 RATE_LIMIT_REASONS = {"rateLimitExceeded", "userRateLimitExceeded"}
@@ -96,7 +95,7 @@ class GmailMailbox:
         )
 
     async def send_reply(
-        self, conversation_id: str, body: str, *, reply_all: bool
+        self, conversation_id: str, body: str, recipients: Recipients
     ) -> None:
         messages = await self._thread_messages(
             conversation_id,
@@ -104,11 +103,6 @@ class GmailMailbox:
             {"format": "metadata", "metadataHeaders": REPLY_HEADERS},
         )
         latest = max(messages, key=lambda m: int(m["internalDate"]))
-        recipients = reply_recipients(
-            _with_named_recipients(latest, conversation_id),
-            await self.own_address(),
-            reply_all=reply_all,
-        )
         reply = _build_reply(_headers(latest), body, recipients)
         raw = base64.urlsafe_b64encode(reply.as_bytes()).decode()
         payload = {"raw": raw, "threadId": conversation_id}
@@ -269,14 +263,6 @@ def _headers(message: dict[str, Any]) -> dict[str, str]:
 
 def _addresses(value: str) -> list[str]:
     return [address for _, address in getaddresses([value]) if address]
-
-
-def _with_named_recipients(message: dict[str, Any], conversation_id: str) -> Email:
-    """The Email with To and Cc kept as headers, so a reply keeps display names."""
-    headers = _headers(message)
-    return _to_email(message, conversation_id).model_copy(
-        update={"to": [headers.get("to", "")], "cc": [headers.get("cc", "")]}
-    )
 
 
 def _build_reply(

@@ -173,7 +173,7 @@ class BrokenMailbox:
     async def mark_read(self, conversation_id):
         raise self.error
 
-    async def send_reply(self, conversation_id, body, *, reply_all):
+    async def send_reply(self, conversation_id, body, recipients):
         raise self.error
 
     async def own_address(self):
@@ -277,7 +277,10 @@ def test_saved_draft_comes_back_on_reopen_until_the_reply_is_sent(
     reopened = client.get("/conversations/c1").json()
     assert (reopened["saved_draft"], reopened["draft_outdated"]) == (saved, False)
     assert "MY-EDITED-DRAFT" not in "\n".join(deps.db.iterdump())
-    client.post("/conversations/c1/replies", json={"body": "Friday at 3"})
+    client.post(
+        "/conversations/c1/replies",
+        json={"body": "Friday at 3", "to": "ann@example.com"},
+    )
     assert client.get("/conversations/c1").json()["saved_draft"] is None
 
 
@@ -304,7 +307,10 @@ def test_a_new_unread_email_makes_the_conversation_unread_again(
     sync_into_receipts(client, llm)
     client.get("/conversations/c1")
     clock.now = NOW + timedelta(hours=1)
-    client.post("/conversations/c1/replies", json={"body": "Friday works."})
+    client.post(
+        "/conversations/c1/replies",
+        json={"body": "Friday works.", "to": "ann@example.com"},
+    )
     clock.now = NOW + timedelta(hours=2)
     sync_into_receipts(client, llm)
     [row] = client.get("/topics/receipts/conversations").json()

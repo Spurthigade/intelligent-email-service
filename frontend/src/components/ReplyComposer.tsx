@@ -13,8 +13,7 @@ type Props = {
   onAuthExpired: () => void;
 };
 
-const describe = ({ to, cc }: Recipients) =>
-  `To: ${to.join(", ")}` + (cc.length > 0 ? ` · Cc: ${cc.join(", ")}` : "");
+const asText = ({ to, cc }: Recipients) => ({ to: to.join(", "), cc: cc.join(", ") });
 
 export function ReplyComposer({
   conversationId,
@@ -29,9 +28,14 @@ export function ReplyComposer({
   const reply = useReply(conversationId, latestEmailId, suggestedReply, savedDraft, draftOutdated, onAuthExpired);
   const [instruction, setInstruction] = useState("");
   const [replyAll, setReplyAll] = useState(false);
+  const [sendTo, setSendTo] = useState(() => asText(recipients));
   const sent = reply.status === "sent";
   const busy = reply.status !== "editing";
-  const shown = replyAll ? replyAllRecipients : recipients;
+
+  function changeReplyAll(all: boolean) {
+    setReplyAll(all);
+    setSendTo(asText(all ? replyAllRecipients : recipients));
+  }
 
   async function onRevise(event: FormEvent) {
     event.preventDefault();
@@ -54,11 +58,26 @@ export function ReplyComposer({
         <span className="label">Reply</span>
         <textarea rows={8} value={reply.draft} readOnly={busy} onChange={(e) => reply.setDraft(e.target.value)} />
       </label>
-      <p className="muted small">{describe(shown)}</p>
+      <label className="row small recipients">
+        To
+        <input
+          value={sendTo.to}
+          readOnly={busy}
+          onChange={(e) => setSendTo({ ...sendTo, to: e.target.value })}
+        />
+      </label>
+      <label className="row small recipients">
+        Cc
+        <input
+          value={sendTo.cc}
+          readOnly={busy}
+          onChange={(e) => setSendTo({ ...sendTo, cc: e.target.value })}
+        />
+      </label>
       {!sent && (
         <>
           <label className="row small">
-            <input type="checkbox" checked={replyAll} disabled={busy} onChange={(e) => setReplyAll(e.target.checked)} />
+            <input type="checkbox" checked={replyAll} disabled={busy} onChange={(e) => changeReplyAll(e.target.checked)} />
             Reply all
           </label>
           {reply.instructions.length > 0 && (
@@ -92,7 +111,7 @@ export function ReplyComposer({
         <button
           type="button"
           className="primary"
-          disabled={reply.status === "revising" || !reply.draft.trim()}
+          disabled={reply.status === "revising" || !reply.draft.trim() || !sendTo.to.trim()}
           onClick={reply.askToConfirm}
         >
           Send
@@ -100,12 +119,15 @@ export function ReplyComposer({
       )}
       {(reply.status === "confirming" || reply.status === "sending") && (
         <div className="row">
-          <span>Send this reply to {shown.to.join(", ")}?</span>
+          <span>
+            Send this reply to {sendTo.to}
+            {sendTo.cc.trim() && `, with ${sendTo.cc} in Cc`}?
+          </span>
           <button
             type="button"
             className="primary"
             disabled={reply.status === "sending"}
-            onClick={() => reply.send(replyAll)}
+            onClick={() => reply.send(sendTo.to, sendTo.cc)}
           >
             Confirm send
           </button>

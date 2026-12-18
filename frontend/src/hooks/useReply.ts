@@ -52,12 +52,12 @@ export function useReply(
     }
   }
 
-  async function send(replyAll: boolean) {
+  async function send(to: string, cc: string) {
     setStatus("sending");
     setError(null);
     try {
       sent.current = true;
-      await sendReply(conversationId, draft, replyAll);
+      await sendReply(conversationId, draft, to, cc);
       setStatus("sent");
     } catch (caught) {
       sent.current = false;

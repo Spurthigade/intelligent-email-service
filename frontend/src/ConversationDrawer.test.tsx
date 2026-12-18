@@ -84,7 +84,7 @@ describe("Conversation drawer", () => {
     expect(within(drawer).getByText("Can we meet Friday?")).toBeInTheDocument();
     expect(within(drawer).getByText("3pm works.")).toBeInTheDocument();
     expect(within(drawer).getByLabelText("Reply")).toHaveValue("Friday at 3pm is great.");
-    expect(within(drawer).getByText("To: ann@example.com")).toBeInTheDocument();
+    expect(within(drawer).getByLabelText("To")).toHaveValue("ann@example.com");
   });
 
   it("marks the row read and keeps it highlighted while the drawer is open", async () => {
@@ -232,7 +232,7 @@ describe("Revising and sending a reply", () => {
 
     expect(await within(drawer).findByText("Reply sent.")).toBeInTheDocument();
     expect(api.calls.filter((c) => c.path === "/conversations/c1/replies").map((c) => c.body)).toEqual([
-      { body: "Friday at 3pm is great.", reply_all: false },
+      { body: "Friday at 3pm is great.", to: "ann@example.com", cc: "" },
     ]);
     expect(within(drawer).queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
   });
@@ -242,13 +242,35 @@ describe("Revising and sending a reply", () => {
 
     await userEvent.click(within(drawer).getByLabelText("Reply all"));
 
-    expect(within(drawer).getByText("To: ann@example.com, bob@example.com · Cc: cat@example.com")).toBeInTheDocument();
+    expect(within(drawer).getByLabelText("To")).toHaveValue("ann@example.com, bob@example.com");
+    expect(within(drawer).getByLabelText("Cc")).toHaveValue("cat@example.com");
     await userEvent.click(within(drawer).getByRole("button", { name: "Send" }));
     await userEvent.click(within(drawer).getByRole("button", { name: "Confirm send" }));
     await within(drawer).findByText("Reply sent.");
     expect(api.calls.find((c) => c.path === "/conversations/c1/replies")?.body).toEqual({
       body: "Friday at 3pm is great.",
-      reply_all: true,
+      to: "ann@example.com, bob@example.com",
+      cc: "cat@example.com",
+    });
+  });
+
+  it("sends to the addresses I typed, after showing them in the confirmation", async () => {
+    const { api, drawer } = await openLoaded({ [REPLIES]: { status: 204, body: null } });
+    const to = within(drawer).getByLabelText("To");
+
+    await userEvent.clear(to);
+    expect(within(drawer).getByRole("button", { name: "Send" })).toBeDisabled();
+    await userEvent.type(to, "dan@example.com");
+    await userEvent.type(within(drawer).getByLabelText("Cc"), "eve@example.com");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Send" }));
+    expect(within(drawer).getByText(/Send this reply to dan@example.com, with eve@example.com in Cc/)).toBeInTheDocument();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Confirm send" }));
+
+    await within(drawer).findByText("Reply sent.");
+    expect(api.calls.find((c) => c.path === "/conversations/c1/replies")?.body).toEqual({
+      body: "Friday at 3pm is great.",
+      to: "dan@example.com",
+      cc: "eve@example.com",
     });
   });
 
