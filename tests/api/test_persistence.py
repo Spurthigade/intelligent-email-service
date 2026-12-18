@@ -5,7 +5,18 @@ from fastapi.testclient import TestClient
 from intelligent_email_service.app import AppDeps, create_app
 from intelligent_email_service.db import connect
 
-SEEDED = ["newsletters", "promotions", "receipts", "social", "other"]
+SEEDED = [
+    "newsletters",
+    "promotions",
+    "receipts",
+    "social",
+    "work",
+    "bills",
+    "security",
+    "travel",
+    "personal",
+    "other",
+]
 
 
 def start(path: str, deps: AppDeps) -> TestClient:

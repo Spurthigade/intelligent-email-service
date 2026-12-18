@@ -3,9 +3,11 @@ from pydantic import BaseModel, Field
 from intelligent_email_service.llm.structured import StructuredLLMClient
 from intelligent_email_service.models.digest import DigestEntry
 from intelligent_email_service.models.email import Email
+from intelligent_email_service.prompts.examples import with_examples
 from intelligent_email_service.prompts.trash_digest import (
     TRASH_DIGEST_PROMPT_KEY,
     build_trash_digest_messages,
+    trash_digest_shots,
 )
 
 __all__ = ["TRASH_DIGEST_PROMPT_KEY", "TrashDigestWriter", "fallback_entry"]
@@ -27,8 +29,11 @@ class TrashDigestWriter:
 
     async def entry_for(self, email: Email) -> DigestEntry:
         """Raises LLMError when no valid summary can be produced."""
+        messages = with_examples(
+            build_trash_digest_messages(email), trash_digest_shots()
+        )
         result = await self.structured_client.generate(
-            build_trash_digest_messages(email), _Summary, temperature=self.temperature
+            messages, _Summary, temperature=self.temperature
         )
         return DigestEntry(
             sender=email.sender,

@@ -209,6 +209,22 @@ def test_digest_summaries_come_from_the_body_but_bodies_are_not_stored(
     assert "SECRET-BODY-MARKER" not in "\n".join(deps.db.iterdump())
 
 
+def test_digest_request_has_three_worked_examples_before_the_email(
+    client, mailbox, llm
+):
+    auto_trash(client, "receipts")
+    classify_as(llm, "receipts", "low")
+    summarize_as(llm, "Paid $12.")
+    mailbox.add_email("c1", "shop@example.com", "Receipt", "Paid $12", NOW)
+
+    client.post("/sync")
+    wait_for_sync(client)
+
+    call = next(m for m in llm.calls if TRASH_DIGEST_PROMPT_KEY in m[0].content)
+    assert [m.role for m in call] == ["system", *["user", "assistant"] * 3, "user"]
+    assert "Paid $12" in call[-1].content
+
+
 def test_deleting_a_digest_removes_only_the_apps_record(client, mailbox, llm):
     auto_trash(client, "promotions")
     classify_as(llm, "promotions", "low")

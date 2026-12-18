@@ -7,7 +7,9 @@ from intelligent_email_service.models.email import Email
 from intelligent_email_service.prompts.classification import (
     CLASSIFICATION_PROMPT_KEY,
     build_classification_messages,
+    classification_shots,
 )
+from intelligent_email_service.prompts.examples import with_examples
 
 __all__ = ["CLASSIFICATION_PROMPT_KEY", "ClassificationService"]
 
@@ -27,7 +29,10 @@ class ClassificationService:
             tuple(topic.name for topic in topics)
         )
         result = await self.structured_client.generate(
-            build_classification_messages(first_email, topics, reference_time),
+            with_examples(
+                build_classification_messages(first_email, topics, reference_time),
+                classification_shots(topics),
+            ),
             response_model,
             temperature=self.temperature,
         )

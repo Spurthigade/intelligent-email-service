@@ -15,6 +15,7 @@ from evals.prompts import (
     batch_digest_model,
     build_batch_classification_messages,
     build_batch_digest_messages,
+    build_conversation_v1_messages,
     build_conversation_v2_messages,
     build_trash_digest_v2_messages,
     decision_questions,
@@ -34,7 +35,6 @@ from intelligent_email_service.prompts.classification import (
     build_classification_messages,
 )
 from intelligent_email_service.prompts.conversation import (
-    build_conversation_messages,
     build_draft_revision_messages,
 )
 from intelligent_email_service.prompts.trash_digest import build_trash_digest_messages
@@ -250,7 +250,7 @@ def _assistant_units(
     build = (
         build_conversation_v2_messages
         if base == "conversation-v2"
-        else build_conversation_messages
+        else build_conversation_v1_messages
     )
     examples = [
         (

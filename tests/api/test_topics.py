@@ -11,6 +11,11 @@ def test_seeded_topics_are_listed_with_auto_trash_off_and_no_conversations(clien
         "promotions",
         "receipts",
         "social",
+        "work",
+        "bills",
+        "security",
+        "travel",
+        "personal",
         "other",
     ]
     assert all(topic["auto_trash"] is False for topic in topics)

@@ -1,7 +1,7 @@
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE topics (
@@ -63,13 +63,77 @@ CREATE TABLE settings (
 );
 """
 
+PRIORITY = " Priority for this topic -"
+
 SEED_TOPICS = [
-    ("newsletters", "Newsletters, digests and subscribed mailing lists."),
-    ("promotions", "Marketing, sales, offers and advertisements."),
-    ("receipts", "Receipts, invoices, order and payment confirmations."),
-    ("social", "Notifications from social networks and community sites."),
+    (
+        "newsletters",
+        "Newsletters, digests and subscribed mailing lists."
+        f"{PRIORITY} medium: Asks the owner to take an action, including a deadline"
+        " addressed to them personally; low: Default.",
+    ),
+    (
+        "promotions",
+        f"Marketing, sales, offers and advertisements.{PRIORITY} low: Always.",
+    ),
+    (
+        "receipts",
+        "Receipts, invoices, order and payment confirmations for things already"
+        f" paid.{PRIORITY} high: A charge the owner doesn't recognize or a payment"
+        " problem; medium: A refund or return with a deadline; low: An ordinary"
+        " receipt.",
+    ),
+    (
+        "social",
+        "Notifications from social networks and community sites."
+        f"{PRIORITY} high: An account or safety issue; medium: A direct message"
+        " from a person; low: Default notifications.",
+    ),
     ("other", "Anything that matches no other Topic."),
+    (
+        "work",
+        "The owner's job: colleagues, managers, customers, projects and meetings."
+        f"{PRIORITY} high: A deadline within 48 hours, a blocker, or a request from"
+        " the manager or a customer; medium: Action needed this week; low: FYI,"
+        " CC'd, or automated.",
+    ),
+    (
+        "bills",
+        "Bills and amounts due that are not yet paid: utilities, rent, cards,"
+        f" subscriptions.{PRIORITY} high: Due within 3 days, overdue, or a final"
+        " notice; medium: Due within the month; low: A statement or a scheduled"
+        " autopay.",
+    ),
+    (
+        "security",
+        "Sign-in alerts, password resets, 2FA codes and account security notices."
+        f"{PRIORITY} high: A sign-in or change the owner didn't make, or a locked"
+        " account; medium: A new device the owner recognizes, or 2FA setup;"
+        " low: A routine policy update.",
+    ),
+    (
+        "travel",
+        "Flights, trains, hotels, car rentals and itineraries."
+        f"{PRIORITY} high: A change, cancellation or check-in within 48 hours;"
+        " medium: An upcoming itinerary needing action; low: A confirmation or"
+        " travel marketing.",
+    ),
+    (
+        "personal",
+        "Messages from friends and family."
+        f"{PRIORITY} high: From a person and urgent: health, family, time-bound"
+        " plans; medium: From a person and needs a reply; low: FYI or group"
+        " chatter.",
+    ),
 ]
+
+# Version 1 seeds; upgraded in place only while still unchanged.
+V1_SEED_DESCRIPTIONS = {
+    "newsletters": "Newsletters, digests and subscribed mailing lists.",
+    "promotions": "Marketing, sales, offers and advertisements.",
+    "receipts": "Receipts, invoices, order and payment confirmations.",
+    "social": "Notifications from social networks and community sites.",
+}
 
 
 def connect(path: str) -> sqlite3.Connection:
@@ -87,9 +151,18 @@ def _migrate(connection: sqlite3.Connection) -> None:
     if version >= SCHEMA_VERSION:
         return
     with connection:
-        connection.executescript(SCHEMA)
+        if version < 1:
+            connection.executescript(SCHEMA)
         connection.executemany(
-            "INSERT INTO topics (name, description, auto_trash, created_at)"
+            "UPDATE topics SET description = ? WHERE name = ? AND description = ?",
+            [
+                (description, name, V1_SEED_DESCRIPTIONS[name])
+                for name, description in SEED_TOPICS
+                if name in V1_SEED_DESCRIPTIONS
+            ],
+        )
+        connection.executemany(
+            "INSERT OR IGNORE INTO topics (name, description, auto_trash, created_at)"
             " VALUES (?, ?, 0, datetime('now'))",
             SEED_TOPICS,
         )
