@@ -6,6 +6,7 @@ from intelligent_email_service.llm.exceptions import (
     LLMAuthenticationError,
     LLMConnectionError,
     LLMResponseError,
+    LLMTemporaryError,
     LLMTimeoutError,
 )
 
@@ -42,6 +43,11 @@ async def post_json(
             raise LLMAuthenticationError(
                 f"{provider} rejected the API key (HTTP {status})"
             ) from None
+        if status == 429 or status >= 500:
+            raise LLMTemporaryError(
+                f"{provider} returned HTTP {status}",
+                retry_after=_retry_after(exc.response),
+            ) from None
         raise LLMResponseError(f"{provider} returned HTTP {status}") from None
     except httpx.RequestError as exc:
         raise LLMConnectionError(f"Failed to communicate with {provider}") from exc
@@ -49,6 +55,14 @@ async def post_json(
         return response.json()
     except ValueError as exc:
         raise LLMResponseError(f"Invalid {provider} response") from exc
+
+
+def _retry_after(response: httpx.Response) -> float | None:
+    """Seconds from a numeric Retry-After header; HTTP dates are ignored."""
+    try:
+        return max(0.0, float(response.headers["retry-after"]))
+    except (KeyError, ValueError):
+        return None
 
 
 def to_strict_schema(schema: Any) -> Any:

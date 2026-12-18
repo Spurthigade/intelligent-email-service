@@ -15,6 +15,7 @@ from intelligent_email_service.keychain import Keychain, OSKeychain
 from intelligent_email_service.llm.active import ActiveModelClient, ProviderHttpClients
 from intelligent_email_service.llm.anthropic import ANTHROPIC_BASE_URL
 from intelligent_email_service.llm.openai import OPENAI_BASE_URL
+from intelligent_email_service.llm.retrying import RetryingLLMClient
 from intelligent_email_service.mailbox.gmail import GMAIL_BASE_URL, GmailMailbox
 from intelligent_email_service.models.settings import ModelSettings
 from intelligent_email_service.store.settings import get_model_settings
@@ -55,12 +56,13 @@ def main() -> None:
     )
     auth = build_auth(settings, keychain)
     gmail = httpx.AsyncClient(base_url=GMAIL_BASE_URL, timeout=30)
+    active_model = ActiveModelClient(
+        lambda: get_model_settings(db) or default_model, keychain, http, settings
+    )
     deps = AppDeps(
         db=db,
         mailbox=GmailMailbox(auth, gmail),
-        llm=ActiveModelClient(
-            lambda: get_model_settings(db) or default_model, keychain, http, settings
-        ),
+        llm=RetryingLLMClient(active_model),
         clock=now,
         keychain=keychain,
         default_model=default_model,

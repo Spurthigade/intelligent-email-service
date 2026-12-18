@@ -9,6 +9,7 @@ from intelligent_email_service.llm.exceptions import (
     LLMConnectionError,
     LLMOutputTruncatedError,
     LLMResponseError,
+    LLMTemporaryError,
     LLMTimeoutError,
 )
 from intelligent_email_service.llm.structured import StructuredLLMClient
@@ -127,7 +128,8 @@ def error(status: int, error_type: str) -> httpx.Response:
         (error(401, "authentication_error"), LLMAuthenticationError),
         (error(403, "permission_error"), LLMAuthenticationError),
         (error(404, "not_found_error"), LLMResponseError),
-        (error(529, "overloaded_error"), LLMResponseError),
+        (error(529, "overloaded_error"), LLMTemporaryError),
+        (error(429, "rate_limit_error"), LLMTemporaryError),
         (httpx.Response(200, json={"unexpected": True}), LLMResponseError),
     ],
 )
@@ -173,3 +175,11 @@ async def test_structured_generation_parses_and_detects_truncation():
     assert (result.data.topic, result.data.priority) == ("receipts", "low")
     with pytest.raises(LLMOutputTruncatedError):
         await StructuredLLMClient(cut).generate(MESSAGES[:2], model)
+
+
+async def test_retry_after_is_read_from_a_rate_limit_response():
+    limited = httpx.Response(429, headers={"retry-after": "7"}, json={})
+
+    with pytest.raises(LLMTemporaryError) as caught:
+        await make_client(lambda request: limited).chat(MESSAGES[:2])
+    assert caught.value.retry_after == 7
