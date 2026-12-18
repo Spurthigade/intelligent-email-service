@@ -1,7 +1,7 @@
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE topics (
@@ -153,17 +153,24 @@ def _migrate(connection: sqlite3.Connection) -> None:
     with connection:
         if version < 1:
             connection.executescript(SCHEMA)
-        connection.executemany(
-            "UPDATE topics SET description = ? WHERE name = ? AND description = ?",
-            [
-                (description, name, V1_SEED_DESCRIPTIONS[name])
-                for name, description in SEED_TOPICS
-                if name in V1_SEED_DESCRIPTIONS
-            ],
-        )
-        connection.executemany(
-            "INSERT OR IGNORE INTO topics (name, description, auto_trash, created_at)"
-            " VALUES (?, ?, 0, datetime('now'))",
-            SEED_TOPICS,
-        )
+        if version < 2:
+            connection.executemany(
+                "UPDATE topics SET description = ? WHERE name = ? AND description = ?",
+                [
+                    (description, name, V1_SEED_DESCRIPTIONS[name])
+                    for name, description in SEED_TOPICS
+                    if name in V1_SEED_DESCRIPTIONS
+                ],
+            )
+            connection.executemany(
+                "INSERT OR IGNORE INTO topics"
+                " (name, description, auto_trash, created_at)"
+                " VALUES (?, ?, 0, datetime('now'))",
+                SEED_TOPICS,
+            )
+        if version < 3:
+            connection.execute(
+                "ALTER TABLE conversations"
+                " ADD COLUMN trash_pending INTEGER NOT NULL DEFAULT 0"
+            )
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")

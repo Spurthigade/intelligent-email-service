@@ -120,15 +120,21 @@ class SyncJobs:
         )
         known = conversations.get_known(self._db, conversation_id)
         if known is not None:
+            entries = []
             if known.trashed:
                 new_emails = [
                     email
                     for email in conversation.emails
                     if email.received_at > known.latest_received_at
                 ]
-                if new_emails:
-                    await self._auto_trash(job, conversation_id, new_emails)
-            conversations.update_metadata(self._db, conversation)
+                entries = [await self._entry_for(email) for email in new_emails]
+            with self._db:
+                conversations.update_metadata(
+                    self._db, conversation, trash_pending=bool(entries)
+                )
+                self._add_digest_entries(job, entries)
+            if known.trash_pending or entries:
+                await self._trash(conversation_id)
             return
         now = self._clock()
         try:
@@ -144,33 +150,39 @@ class SyncJobs:
             and auto_trash.get(result.topic, False)
             and result.priority != Priority.HIGH
         )
-        if trashed:
-            await self._auto_trash(job, conversation_id, conversation.emails)
-        conversations.insert_classified(
-            self._db,
-            conversation,
-            topic=result.topic,
-            priority=result.priority,
-            failed=failed,
-            classified_at=now,
-            trashed=trashed,
+        entries = (
+            [await self._entry_for(email) for email in conversation.emails]
+            if trashed
+            else []
         )
+        with self._db:
+            conversations.insert_classified(
+                self._db,
+                conversation,
+                topic=result.topic,
+                priority=result.priority,
+                failed=failed,
+                classified_at=now,
+                trashed=trashed,
+            )
+            self._add_digest_entries(job, entries)
         if failed:
             job.failed += 1
         else:
             job.classified += 1
+        if trashed:
+            await self._trash(conversation_id)
 
-    async def _auto_trash(
-        self, job: SyncJob, conversation_id: str, emails: list[Email]
-    ) -> None:
-        """Trash the whole Conversation and add a Digest entry per email in `emails`.
+    def _add_digest_entries(self, job: SyncJob, entries: list[DigestEntry]) -> None:
+        """Saves one Digest entry per trashed email, in the caller's transaction."""
+        if entries:
+            digests.add_entries(self._db, job.id, entries, created_at=self._clock())
+            job.trashed += len(entries)
 
-        An email whose summary can't be produced gets a fallback entry.
-        """
-        entries = [await self._entry_for(email) for email in emails]
+    async def _trash(self, conversation_id: str) -> None:
+        """Called after the record is saved, so a crash here is retried next Sync."""
         await self._mailbox.trash_conversation(conversation_id)
-        digests.add_entries(self._db, job.id, entries, created_at=self._clock())
-        job.trashed += len(entries)
+        conversations.clear_trash_pending(self._db, conversation_id)
 
     async def _entry_for(self, email: Email) -> DigestEntry:
         try:
