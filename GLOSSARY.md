@@ -42,7 +42,7 @@ Pulling new Emails from the whole Mailbox (including Spam) and classifying any n
 One run of a Sync, with a status (`queued`, `running`, `succeeded`, `failed`) and counts of Emails fetched, classified, failed and trashed. Only one Sync Job runs at a time. A Sync Job that is still running when the app stops is marked `failed`. If some Conversations couldn't be synced, the others still are and the Sync Job fails, so the next Sync retries them. After 3 Syncs that failed on the same Conversation, the Sync gives up on it, except that a Conversation it couldn't trash is tried again on every Sync. The user can stop a running Sync Job: it is marked `failed`, what it already synced is kept, and the next Sync picks up the rest.
 
 **Sync Window**
-The range of Emails a Sync pulls, by received time: the last 3 days on the first Sync, and everything since the previous Sync after that.
+The range of Emails a Sync pulls, by received time: the last 3 days on the first Sync, and everything since 5 minutes before the previous Sync after that, because Gmail can list an Email late. Emails already synced are not counted again.
 
 ## Cleanup
 

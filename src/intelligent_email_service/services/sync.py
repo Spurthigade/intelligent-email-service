@@ -41,6 +41,8 @@ from intelligent_email_service.store.sync_jobs import SyncJob
 from intelligent_email_service.store.topics import load_topics
 
 FIRST_SYNC_WINDOW = timedelta(days=3)
+# Gmail search can list an Email some time after it was received.
+SYNC_OVERLAP = timedelta(minutes=5)
 MAX_CONCURRENT_CONVERSATIONS = 4
 INTERRUPTED = "Interrupted: the app stopped during the Sync."
 STOPPED = "Stopped. The next Sync picks up the rest."
@@ -136,7 +138,9 @@ class SyncJobs:
     async def _run(self, job: SyncJob) -> None:
         now = self._clock()
         last_start = sync_jobs.last_succeeded_start(self._db)
-        job.window_start = last_start or now - FIRST_SYNC_WINDOW
+        job.window_start = (
+            last_start - SYNC_OVERLAP if last_start else now - FIRST_SYNC_WINDOW
+        )
         job.started_at = now
         job.status = "running"
         self._publish(job)
@@ -209,11 +213,13 @@ class SyncJobs:
         except ConversationNotFoundError:
             self._mark_trashed(job, conversation_id)
             return
-        job.fetched += sum(
-            email.received_at >= job.window_start for email in conversation.emails
-        )
         auto_trash = {topic.name: topic.auto_trash for topic in topics}
         known = conversations.get_known(self._db, conversation_id)
+        job.fetched += sum(
+            email.received_at >= job.window_start
+            and (known is None or email.received_at > known.latest_received_at)
+            for email in conversation.emails
+        )
         if known is not None:
             await self._sync_known(
                 job,
