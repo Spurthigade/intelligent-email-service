@@ -20,6 +20,9 @@ from intelligent_email_service.mailbox.gmail import GMAIL_BASE_URL, GmailMailbox
 from intelligent_email_service.models.settings import ModelSettings
 from intelligent_email_service.store.settings import get_model_settings
 
+# An open browser tab keeps its Sync event stream open, so don't wait for it.
+SHUTDOWN_SECONDS = 3
+
 
 def now() -> datetime:
     return datetime.now(UTC)
@@ -70,7 +73,12 @@ def main() -> None:
         auth=auth,
         frontend_url=settings.frontend_url,
     )
-    uvicorn.run(create_app(deps), host=settings.host, port=settings.port)
+    uvicorn.run(
+        create_app(deps),
+        host=settings.host,
+        port=settings.port,
+        timeout_graceful_shutdown=SHUTDOWN_SECONDS,
+    )
 
 
 if __name__ == "__main__":
